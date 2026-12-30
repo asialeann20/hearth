@@ -1,0 +1,1767 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
+import '../models/recipe.dart';
+import '../state/cookbook_store.dart';
+import '../theme/hearth_theme.dart';
+import '../widgets/shared_widgets.dart';
+import 'recipe_detail_screen.dart';
+import 'recipe_editor_screen.dart';
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key, required this.store});
+
+  final CookbookStore store;
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int _tabIndex = 0;
+
+  Future<void> _openRecipe(Recipe recipe) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RecipeDetailScreen(store: widget.store, recipeId: recipe.id),
+      ),
+    );
+  }
+
+  Future<void> _addNewRecipe() async {
+    final created = await Navigator.push<Recipe>(
+      context,
+      MaterialPageRoute(builder: (_) => const RecipeEditorScreen()),
+    );
+    if (created != null && mounted) {
+      final saved = await widget.store.saveRecipe(created);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('"${saved.title}" added to the family cookbook!')),
+        );
+        _openRecipe(saved);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.store,
+      builder: (context, _) {
+        final isWide = MediaQuery.sizeOf(context).width >= 820;
+        final pages = [
+          _CookbookTab(
+            store: widget.store,
+            onOpenRecipe: _openRecipe,
+            onAddRecipe: _addNewRecipe,
+          ),
+          _MealPlannerTab(
+            store: widget.store,
+            onOpenRecipe: _openRecipe,
+          ),
+          _GroceryListTab(store: widget.store),
+          _FamilyHubTab(
+            store: widget.store,
+            onOpenRecipe: _openRecipe,
+          ),
+        ];
+
+        final groceryBadgeCount = widget.store.uncheckedGroceryCount;
+
+        if (isWide) {
+          return Scaffold(
+            body: Row(
+              children: [
+                NavigationRail(
+                  selectedIndex: _tabIndex,
+                  onDestinationSelected: (i) => setState(() => _tabIndex = i),
+                  labelType: NavigationRailLabelType.all,
+                  leading: Padding(
+                    padding: const EdgeInsets.only(top: 16, bottom: 20),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: const BoxDecoration(
+                            color: HearthColors.terracotta,
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            'H',
+                            style: HearthTheme.serifDisplay(
+                              fontSize: 22,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Hearth',
+                          style: HearthTheme.serifDisplay(
+                            fontSize: 13,
+                            color: HearthColors.espresso,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  destinations: [
+                    const NavigationRailDestination(
+                      icon: Icon(Icons.menu_book_outlined),
+                      selectedIcon: Icon(Icons.menu_book_rounded),
+                      label: Text('Cookbook'),
+                    ),
+                    const NavigationRailDestination(
+                      icon: Icon(Icons.calendar_month_outlined),
+                      selectedIcon: Icon(Icons.calendar_month_rounded),
+                      label: Text('Planner'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Badge(
+                        isLabelVisible: groceryBadgeCount > 0,
+                        backgroundColor: HearthColors.terracotta,
+                        label: Text('$groceryBadgeCount'),
+                        child: const Icon(Icons.shopping_basket_outlined),
+                      ),
+                      selectedIcon: Badge(
+                        isLabelVisible: groceryBadgeCount > 0,
+                        backgroundColor: HearthColors.terracotta,
+                        label: Text('$groceryBadgeCount'),
+                        child: const Icon(Icons.shopping_basket_rounded),
+                      ),
+                      label: const Text('Groceries'),
+                    ),
+                    const NavigationRailDestination(
+                      icon: Icon(Icons.people_outline_rounded),
+                      selectedIcon: Icon(Icons.people_rounded),
+                      label: Text('Family'),
+                    ),
+                  ],
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: IndexedStack(index: _tabIndex, children: pages)),
+              ],
+            ),
+            floatingActionButton: _tabIndex == 0
+                ? FloatingActionButton.extended(
+                    onPressed: _addNewRecipe,
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('New Recipe'),
+                  )
+                : null,
+          );
+        }
+
+        return Scaffold(
+          body: IndexedStack(index: _tabIndex, children: pages),
+          floatingActionButton: _tabIndex == 0
+              ? FloatingActionButton.extended(
+                  onPressed: _addNewRecipe,
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('Add Recipe'),
+                )
+              : null,
+          bottomNavigationBar: DecoratedBox(
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: HearthColors.divider)),
+            ),
+            child: NavigationBar(
+              selectedIndex: _tabIndex,
+              onDestinationSelected: (i) => setState(() => _tabIndex = i),
+              destinations: [
+                const NavigationDestination(
+                  icon: Icon(Icons.menu_book_outlined),
+                  selectedIcon: Icon(Icons.menu_book_rounded),
+                  label: 'Cookbook',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.calendar_month_outlined),
+                  selectedIcon: Icon(Icons.calendar_month_rounded),
+                  label: 'Planner',
+                ),
+                NavigationDestination(
+                  icon: Badge(
+                    isLabelVisible: groceryBadgeCount > 0,
+                    backgroundColor: HearthColors.terracotta,
+                    label: Text('$groceryBadgeCount'),
+                    child: const Icon(Icons.shopping_basket_outlined),
+                  ),
+                  selectedIcon: Badge(
+                    isLabelVisible: groceryBadgeCount > 0,
+                    backgroundColor: HearthColors.terracotta,
+                    label: Text('$groceryBadgeCount'),
+                    child: const Icon(Icons.shopping_basket_rounded),
+                  ),
+                  label: 'Groceries',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.people_outline_rounded),
+                  selectedIcon: Icon(Icons.people_rounded),
+                  label: 'Family',
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ============================================================================
+// TAB 1: COOKBOOK
+// ============================================================================
+class _CookbookTab extends StatefulWidget {
+  const _CookbookTab({
+    required this.store,
+    required this.onOpenRecipe,
+    required this.onAddRecipe,
+  });
+
+  final CookbookStore store;
+  final ValueChanged<Recipe> onOpenRecipe;
+  final VoidCallback onAddRecipe;
+
+  @override
+  State<_CookbookTab> createState() => _CookbookTabState();
+}
+
+class _CookbookTabState extends State<_CookbookTab> {
+  final TextEditingController _searchCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _openFilterSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) {
+        return ListenableBuilder(
+          listenable: widget.store,
+          builder: (context, _) {
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: HearthColors.divider,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Text('Filter Cookbook', style: Theme.of(context).textTheme.headlineMedium),
+                        const Spacer(),
+                        TextButton(
+                          onPressed: () {
+                            widget.store.clearFilters();
+                            _searchCtrl.clear();
+                          },
+                          child: const Text('Clear All'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text('Dietary', style: Theme.of(context).textTheme.titleSmall),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: kDietaryOptions.map((tag) {
+                        final selected = widget.store.selectedDietary.contains(tag);
+                        return FilterChip(
+                          label: Text(
+                            tag,
+                            style: TextStyle(
+                              color: selected ? Colors.white : HearthColors.walnut,
+                              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                            ),
+                          ),
+                          selected: selected,
+                          onSelected: (_) => widget.store.toggleDietary(tag),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 16),
+                    Text('Occasion', style: Theme.of(context).textTheme.titleSmall),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: kOccasionOptions.map((tag) {
+                        final selected = widget.store.selectedOccasions.contains(tag);
+                        return FilterChip(
+                          label: Text(
+                            tag,
+                            style: TextStyle(
+                              color: selected ? Colors.white : HearthColors.walnut,
+                              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                            ),
+                          ),
+                          selected: selected,
+                          onSelected: (_) => widget.store.toggleOccasion(tag),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: Text('Show ${widget.store.filteredRecipes.length} Recipes'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final recipes = store.filteredRecipes;
+    final featured = store.featuredRecipe;
+    final showFeatured = featured != null &&
+        store.searchQuery.trim().isEmpty &&
+        store.activeFilterCount == 0;
+
+    return SafeArea(
+      child: ContentFrame(
+        maxWidth: 1080,
+        child: CustomScrollView(
+          slivers: [
+            // Editorial masthead header
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'HEARTH  •  ${store.familyName.toUpperCase()}',
+                                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                      color: HearthColors.terracotta,
+                                      letterSpacing: 1.6,
+                                    ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Family Cookbook',
+                                style: Theme.of(context).textTheme.displayLarge,
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton.filledTonal(
+                          style: IconButton.styleFrom(
+                            backgroundColor: store.favoritesOnly
+                                ? HearthColors.terracottaTint
+                                : HearthColors.parchment,
+                          ),
+                          tooltip: 'Show Favorites Only',
+                          onPressed: store.toggleFavoritesOnly,
+                          icon: Icon(
+                            store.favoritesOnly
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            color: store.favoritesOnly
+                                ? HearthColors.terracotta
+                                : HearthColors.walnut,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Search + filter row
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _searchCtrl,
+                            onChanged: store.setSearchQuery,
+                            decoration: InputDecoration(
+                              hintText: 'Search recipes, ingredients, or family cooks...',
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                color: HearthColors.taupe,
+                              ),
+                              suffixIcon: store.searchQuery.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.close_rounded, size: 18),
+                                      onPressed: () {
+                                        _searchCtrl.clear();
+                                        store.setSearchQuery('');
+                                      },
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Badge(
+                          isLabelVisible: store.selectedDietary.isNotEmpty ||
+                              store.selectedOccasions.isNotEmpty,
+                          backgroundColor: HearthColors.terracotta,
+                          label: Text(
+                            '${store.selectedDietary.length + store.selectedOccasions.length}',
+                          ),
+                          child: OutlinedButton(
+                            onPressed: _openFilterSheet,
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.all(14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: const Icon(Icons.tune_rounded, size: 20),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            // Category horizontal chips
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 48,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+                  children: ['All', ...kRecipeCategories].map((cat) {
+                    final selected = store.selectedCategory == cat;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(cat),
+                        selected: selected,
+                        showCheckmark: false,
+                        onSelected: (_) => store.setCategory(cat),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+
+            // Featured heirloom recipe card
+            if (showFeatured)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
+                  child: _FeaturedHeirloomBanner(
+                    recipe: featured,
+                    onTap: () => widget.onOpenRecipe(featured),
+                    onFavorite: () => store.toggleFavorite(featured.id),
+                  ),
+                ),
+              ),
+
+            // Grid header
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
+                child: SectionHeader(
+                  title: showFeatured ? 'From Every Kitchen' : 'Matching Recipes',
+                  subtitle: '${recipes.length} heirloom recipe${recipes.length == 1 ? '' : 's'}',
+                  trailing: store.activeFilterCount > 0 || store.searchQuery.isNotEmpty
+                      ? TextButton(
+                          onPressed: () {
+                            store.clearFilters();
+                            _searchCtrl.clear();
+                          },
+                          child: const Text('Reset'),
+                        )
+                      : null,
+                ),
+              ),
+            ),
+
+            if (recipes.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(36),
+                  child: Column(
+                    children: [
+                      const Icon(Icons.menu_book_outlined,
+                          size: 48, color: HearthColors.taupe),
+                      const SizedBox(height: 12),
+                      Text(
+                        'No recipes match those filters yet.',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () {
+                          store.clearFilters();
+                          _searchCtrl.clear();
+                        },
+                        child: const Text('Show All Family Recipes'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+                sliver: SliverLayoutBuilder(
+                  builder: (context, constraints) {
+                    final crossCount = constraints.crossAxisExtent >= 860
+                        ? 3
+                        : constraints.crossAxisExtent >= 520
+                            ? 2
+                            : 1;
+                    return SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: crossCount,
+                        mainAxisSpacing: 16,
+                        crossAxisSpacing: 16,
+                        childAspectRatio: crossCount == 1 ? 1.02 : 0.78,
+                      ),
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          final recipe = recipes[index];
+                          return _RecipeCardTile(
+                            recipe: recipe,
+                            onTap: () => widget.onOpenRecipe(recipe),
+                            onToggleFavorite: () => store.toggleFavorite(recipe.id),
+                          );
+                        },
+                        childCount: recipes.length,
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FeaturedHeirloomBanner extends StatelessWidget {
+  const _FeaturedHeirloomBanner({
+    required this.recipe,
+    required this.onTap,
+    required this.onFavorite,
+  });
+
+  final Recipe recipe;
+  final VoidCallback onTap;
+  final VoidCallback onFavorite;
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 680;
+    return Material(
+      color: HearthColors.cardCream,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: HearthColors.divider),
+            boxShadow: HearthTheme.softShadow,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: wide
+              ? SizedBox(
+                  height: 250,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 6,
+                        child: RecipePhoto(imageAsset: recipe.imageAsset, title: recipe.title),
+                      ),
+                      Expanded(
+                        flex: 5,
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: _bannerCopy(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AspectRatio(
+                      aspectRatio: 16 / 10,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          RecipePhoto(imageAsset: recipe.imageAsset, title: recipe.title),
+                          Positioned(
+                            top: 12,
+                            left: 12,
+                            child: TagPill(
+                              label: 'FEATURED HEIRLOOM',
+                              background: HearthColors.cardCream.withValues(alpha: 0.94),
+                              foreground: HearthColors.terracottaDark,
+                            ),
+                          ),
+                          Positioned(
+                            top: 10,
+                            right: 10,
+                            child: Material(
+                              color: HearthColors.cardCream.withValues(alpha: 0.92),
+                              shape: const CircleBorder(),
+                              child: IconButton(
+                                visualDensity: VisualDensity.compact,
+                                onPressed: onFavorite,
+                                icon: Icon(
+                                  recipe.isFavorite
+                                      ? Icons.favorite_rounded
+                                      : Icons.favorite_border_rounded,
+                                  color: HearthColors.terracotta,
+                                  size: 20,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: _bannerCopy(context, hideKicker: true),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _bannerCopy(BuildContext context, {bool hideKicker = false}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (!hideKicker) ...[
+          TagPill(
+            label: 'FEATURED HEIRLOOM',
+            background: HearthColors.terracottaTint,
+            foreground: HearthColors.terracottaDark,
+            compact: true,
+          ),
+          const SizedBox(height: 10),
+        ],
+        Text(
+          recipe.title,
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+        const SizedBox(height: 6),
+        if (recipe.story.isNotEmpty)
+          Text(
+            '"${recipe.story}"',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: HearthTheme.storyStyle(fontSize: 13.5, color: HearthColors.walnut),
+          ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            ContributorAvatar(name: recipe.contributor, radius: 13),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                recipe.attributionLine,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+            ),
+            const Icon(Icons.schedule_rounded, size: 14, color: HearthColors.taupe),
+            const SizedBox(width: 4),
+            Text(
+              formatMinutes(recipe.totalMinutes),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _RecipeCardTile extends StatelessWidget {
+  const _RecipeCardTile({
+    required this.recipe,
+    required this.onTap,
+    required this.onToggleFavorite,
+  });
+
+  final Recipe recipe;
+  final VoidCallback onTap;
+  final VoidCallback onToggleFavorite;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: HearthColors.cardCream,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: HearthColors.divider),
+            boxShadow: HearthTheme.softShadow,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 6,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    RecipePhoto(imageAsset: recipe.imageAsset, title: recipe.title),
+                    Positioned(
+                      top: 10,
+                      left: 10,
+                      child: TagPill(
+                        label: recipe.category,
+                        background: HearthColors.cardCream.withValues(alpha: 0.92),
+                        foreground: HearthColors.espresso,
+                        compact: true,
+                      ),
+                    ),
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: Material(
+                        color: HearthColors.cardCream.withValues(alpha: 0.92),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: onToggleFavorite,
+                          child: Padding(
+                            padding: const EdgeInsets.all(7),
+                            child: Icon(
+                              recipe.isFavorite
+                                  ? Icons.favorite_rounded
+                                  : Icons.favorite_border_rounded,
+                              size: 18,
+                              color: recipe.isFavorite
+                                  ? HearthColors.terracotta
+                                  : HearthColors.walnut,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                flex: 5,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        recipe.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 17.5),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        recipe.attributionLine,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: HearthColors.terracottaDark,
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                      const Spacer(),
+                      Row(
+                        children: [
+                          const Icon(Icons.schedule_rounded, size: 14, color: HearthColors.taupe),
+                          const SizedBox(width: 4),
+                          Text(
+                            formatMinutes(recipe.totalMinutes),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(width: 10),
+                          if (recipe.comments.isNotEmpty) ...[
+                            const Icon(Icons.star_rounded,
+                                size: 15, color: HearthColors.antiqueGold),
+                            const SizedBox(width: 2),
+                            Text(
+                              recipe.averageRating.toStringAsFixed(1),
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                            ),
+                          ],
+                          const Spacer(),
+                          if (recipe.dietaryTags.isNotEmpty)
+                            TagPill(
+                              label: recipe.dietaryTags.first,
+                              background: HearthColors.sageTint,
+                              foreground: const Color(0xFF334232),
+                              compact: true,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// TAB 2: WEEKLY MEAL PLANNER
+// ============================================================================
+class _MealPlannerTab extends StatelessWidget {
+  const _MealPlannerTab({
+    required this.store,
+    required this.onOpenRecipe,
+  });
+
+  final CookbookStore store;
+  final ValueChanged<Recipe> onOpenRecipe;
+
+  void _showAddMealSheet(BuildContext context, int dayIndex) {
+    final recipes = store.allRecipes;
+    if (recipes.isEmpty) return;
+    String selectedSlot = 'Dinner';
+    String selectedRecipeId = recipes.first.id;
+    int servings = recipes.first.baseServings;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setModalState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Plan ${kWeekDayFullNames[dayIndex]}',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  children: kMealSlots.map((slot) {
+                    return ChoiceChip(
+                      label: Text(slot),
+                      selected: selectedSlot == slot,
+                      onSelected: (_) => setModalState(() => selectedSlot = slot),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedRecipeId,
+                  decoration: const InputDecoration(labelText: 'Choose Recipe'),
+                  items: recipes
+                      .map((r) => DropdownMenuItem(value: r.id, child: Text(r.title)))
+                      .toList(),
+                  onChanged: (id) {
+                    if (id == null) return;
+                    final r = store.findById(id);
+                    setModalState(() {
+                      selectedRecipeId = id;
+                      if (r != null) servings = r.baseServings;
+                    });
+                  },
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Text('Servings', style: Theme.of(context).textTheme.titleMedium),
+                    const Spacer(),
+                    IconButton(
+                      onPressed: servings > 1 ? () => setModalState(() => servings--) : null,
+                      icon: const Icon(Icons.remove_circle_outline_rounded),
+                    ),
+                    Text('$servings', style: HearthTheme.serifDisplay(fontSize: 18)),
+                    IconButton(
+                      onPressed: servings < 48 ? () => setModalState(() => servings++) : null,
+                      icon: const Icon(Icons.add_circle_outline_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () async {
+                      await store.addMealPlanEntry(
+                        dayIndex: dayIndex,
+                        slot: selectedSlot,
+                        recipeId: selectedRecipeId,
+                        servings: servings,
+                      );
+                      if (sheetContext.mounted) Navigator.pop(sheetContext);
+                    },
+                    child: const Text('Add to Day'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: ContentFrame(
+        maxWidth: 860,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 40),
+          children: [
+            Text(
+              'SHARED TABLE',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: HearthColors.terracotta,
+                    letterSpacing: 1.6,
+                  ),
+            ),
+            const SizedBox(height: 4),
+            Text('Weekly Meal Plan', style: Theme.of(context).textTheme.displayMedium),
+            const SizedBox(height: 6),
+            Text(
+              'Plan dinners & Sunday gatherings, then merge every ingredient straight into your grocery list.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                FilledButton.icon(
+                  onPressed: store.mealPlan.isEmpty
+                      ? null
+                      : () async {
+                          final count = await store.generateGroceriesFromMealPlan();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Merged $count planned ingredients into your Grocery List!',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.shopping_basket_rounded, size: 18),
+                  label: const Text('Build Grocery List'),
+                ),
+                if (store.mealPlan.isNotEmpty)
+                  OutlinedButton(
+                    onPressed: store.clearMealPlan,
+                    child: const Text('Clear Week'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 20),
+
+            for (var dayIdx = 0; dayIdx < kWeekDayFullNames.length; dayIdx++) ...[
+              _buildDayCard(context, dayIdx),
+              const SizedBox(height: 12),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDayCard(BuildContext context, int dayIndex) {
+    final entries = store.entriesForDay(dayIndex);
+    final isSunday = dayIndex == 6;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isSunday ? HearthColors.goldTint.withValues(alpha: 0.45) : HearthColors.cardCream,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isSunday
+              ? HearthColors.antiqueGold.withValues(alpha: 0.45)
+              : HearthColors.divider,
+        ),
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                kWeekDayFullNames[dayIndex],
+                style: HearthTheme.serifDisplay(fontSize: 19),
+              ),
+              if (isSunday) ...[
+                const SizedBox(width: 8),
+                const TagPill(
+                  label: 'Family Dinner',
+                  background: HearthColors.goldTint,
+                  foreground: Color(0xFF815C1C),
+                  compact: true,
+                ),
+              ],
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () => _showAddMealSheet(context, dayIndex),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Plan'),
+              ),
+            ],
+          ),
+          if (entries.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Open day — tap Plan to add a dish.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            )
+          else
+            for (final entry in entries) ...[
+              const SizedBox(height: 8),
+              _buildEntryRow(context, entry),
+            ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEntryRow(BuildContext context, MealPlanEntry entry) {
+    final recipe = store.findById(entry.recipeId);
+    if (recipe == null) return const SizedBox.shrink();
+
+    return InkWell(
+      onTap: () => onOpenRecipe(recipe),
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: HearthColors.cardCream,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: HearthColors.divider),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 58,
+              height: 58,
+              child: RecipePhoto(
+                imageAsset: recipe.imageAsset,
+                title: recipe.title,
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.slot.toUpperCase(),
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.2,
+                      color: HearthColors.terracotta,
+                    ),
+                  ),
+                  Text(
+                    recipe.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  Text(
+                    '${entry.servings} servings  •  ${formatMinutes(recipe.totalMinutes)}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Remove',
+              onPressed: () => store.removeMealPlanEntry(entry.id),
+              icon: const Icon(Icons.close_rounded, size: 18, color: HearthColors.taupe),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// TAB 3: GROCERY LIST
+// ============================================================================
+class _GroceryListTab extends StatefulWidget {
+  const _GroceryListTab({required this.store});
+
+  final CookbookStore store;
+
+  @override
+  State<_GroceryListTab> createState() => _GroceryListTabState();
+}
+
+class _GroceryListTabState extends State<_GroceryListTab> {
+  final TextEditingController _customCtrl = TextEditingController();
+  String _selectedAisle = 'Produce';
+
+  @override
+  void dispose() {
+    _customCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _addCustomItem() async {
+    final text = _customCtrl.text.trim();
+    if (text.isEmpty) return;
+    await widget.store.addCustomGroceryItem(name: text, aisle: _selectedAisle);
+    _customCtrl.clear();
+  }
+
+  Future<void> _shareList() async {
+    final text = widget.store.groceriesToShareText();
+    try {
+      await SharePlus.instance.share(ShareParams(text: text));
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Grocery list copied to clipboard!')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final items = store.groceries;
+    final checkedCount = items.where((g) => g.checked).length;
+    final progress = items.isEmpty ? 0.0 : checkedCount / items.length;
+
+    return SafeArea(
+      child: ContentFrame(
+        maxWidth: 780,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 48),
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'MARKET RUN',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: HearthColors.terracotta,
+                              letterSpacing: 1.6,
+                            ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text('Grocery List', style: Theme.of(context).textTheme.displayMedium),
+                    ],
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: items.isEmpty ? null : _shareList,
+                  icon: const Icon(Icons.ios_share_rounded, size: 17),
+                  label: const Text('Share'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            // Progress bar
+            if (items.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: HearthColors.cardCream,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: HearthColors.divider),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          '$checkedCount of ${items.length} gathered',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        const Spacer(),
+                        if (checkedCount > 0)
+                          TextButton(
+                            onPressed: store.clearCheckedGroceries,
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            child: const Text('Clear Checked'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 6,
+                        backgroundColor: HearthColors.warmSand,
+                        valueColor: const AlwaysStoppedAnimation(HearthColors.sage),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+
+            // Quick add custom item
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: HearthColors.parchment.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: HearthColors.divider),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _customCtrl,
+                          onSubmitted: (_) => _addCustomItem(),
+                          decoration: const InputDecoration(
+                            hintText: 'Add item (e.g., sourdough loaf)',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: _addCustomItem,
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        ),
+                        child: const Text('Add'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: kGroceryAisles.map((aisle) {
+                      final selected = _selectedAisle == aisle;
+                      return Material(
+                        color: selected ? HearthColors.terracotta : HearthColors.cardCream,
+                        shape: StadiumBorder(
+                          side: BorderSide(
+                            color: selected ? HearthColors.terracotta : HearthColors.divider,
+                          ),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => setState(() => _selectedAisle = aisle),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+                            child: Text(
+                              aisle,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: selected ? Colors.white : HearthColors.walnut,
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            if (items.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 40),
+                child: Column(
+                  children: [
+                    const Icon(Icons.shopping_basket_outlined,
+                        size: 48, color: HearthColors.taupe),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Your grocery basket is empty.',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Add ingredients from any recipe or build from your Weekly Meal Plan.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              )
+            else
+              for (final aisle in kGroceryAisles) ...[
+                if (items.any((g) => g.aisle == aisle)) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, bottom: 8),
+                    child: Text(
+                      aisle.toUpperCase(),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: HearthColors.terracottaDark,
+                            letterSpacing: 1.4,
+                          ),
+                    ),
+                  ),
+                  Material(
+                    color: HearthColors.cardCream,
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: const BorderSide(color: HearthColors.divider),
+                    ),
+                    child: Column(
+                      children: [
+                        for (final entry in items
+                            .where((g) => g.aisle == aisle)
+                            .toList()
+                            .asMap()
+                            .entries) ...[
+                          if (entry.key > 0) const Divider(height: 1, indent: 50),
+                          CheckboxListTile(
+                            value: entry.value.checked,
+                            activeColor: HearthColors.sage,
+                            onChanged: (_) => store.toggleGroceryItem(entry.value.id),
+                            title: Text(
+                              entry.value.displayText,
+                              style: TextStyle(
+                                fontSize: 15,
+                                color: entry.value.checked
+                                    ? HearthColors.taupe
+                                    : HearthColors.espresso,
+                                decoration: entry.value.checked
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                              ),
+                            ),
+                            subtitle: entry.value.sources.isNotEmpty
+                                ? Text(
+                                    entry.value.sources.join(', '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  )
+                                : null,
+                            secondary: IconButton(
+                              onPressed: () => store.removeGroceryItem(entry.value.id),
+                              icon: const Icon(Icons.close_rounded,
+                                  size: 17, color: HearthColors.taupe),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+              ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// TAB 4: FAMILY CIRCLE & SHARING / IMPORT / EXPORT
+// ============================================================================
+class _FamilyHubTab extends StatelessWidget {
+  const _FamilyHubTab({
+    required this.store,
+    required this.onOpenRecipe,
+  });
+
+  final CookbookStore store;
+  final ValueChanged<Recipe> onOpenRecipe;
+
+  void _showRenameDialog(BuildContext context) {
+    final ctrl = TextEditingController(text: store.familyName);
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cookbook Name'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: 'Family or Kitchen Name',
+            hintText: 'e.g., The Bellini-Lin Kitchen',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              await store.setFamilyName(ctrl.text);
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showImportDialog(BuildContext context) {
+    final ctrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Import Recipe or Cookbook'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Paste a Hearth shareable recipe link (https://hearth.family/#recipe=...) or exported JSON backup.',
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                maxLines: 5,
+                decoration: const InputDecoration(
+                  hintText: 'Paste link or JSON here...',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final count = await store.importFromText(ctrl.text);
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      count > 0
+                          ? 'Imported $count recipe${count == 1 ? '' : 's'} into your cookbook!'
+                          : 'Could not read that link or JSON. Double-check the pasted text.',
+                    ),
+                  ),
+                );
+              }
+            },
+            child: const Text('Import'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final byContributor = store.recipesByContributor;
+    final totalNotes = store.allRecipes.fold<int>(0, (acc, r) => acc + r.comments.length);
+    final totalTwists = store.allRecipes.fold<int>(0, (acc, r) => acc + r.variations.length);
+
+    return SafeArea(
+      child: ContentFrame(
+        maxWidth: 820,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 48),
+          children: [
+            Text(
+              'HEIRLOOM ARCHIVE',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: HearthColors.terracotta,
+                    letterSpacing: 1.6,
+                  ),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(store.familyName, style: Theme.of(context).textTheme.displayMedium),
+                ),
+                IconButton(
+                  tooltip: 'Rename Cookbook',
+                  onPressed: () => _showRenameDialog(context),
+                  icon: const Icon(Icons.edit_outlined, color: HearthColors.walnut),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+
+            // Summary counters
+            Row(
+              children: [
+                _metricCard('${store.allRecipes.length}', 'Recipes'),
+                const SizedBox(width: 10),
+                _metricCard('${byContributor.length}', 'Cooks'),
+                const SizedBox(width: 10),
+                _metricCard('${totalNotes + totalTwists}', 'Notes & Twists'),
+              ],
+            ),
+            const SizedBox(height: 22),
+
+            // Share & Backup Card
+            SectionHeader(
+              title: 'Share & Back Up',
+              subtitle: 'Stored locally on this device — share freely with links or JSON',
+            ),
+            const SizedBox(height: 12),
+            Material(
+              color: HearthColors.cardCream,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: HearthColors.divider),
+              ),
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: HearthColors.terracottaTint,
+                      child: Icon(Icons.download_rounded, color: HearthColors.terracotta),
+                    ),
+                    title: const Text('Import Recipe Link or JSON'),
+                    subtitle: const Text('Paste a link from a family member or a cookbook backup'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _showImportDialog(context),
+                  ),
+                  const Divider(height: 1, indent: 68),
+                  ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: HearthColors.sageTint,
+                      child: Icon(Icons.upload_file_rounded, color: HearthColors.sage),
+                    ),
+                    title: const Text('Export Entire Cookbook (JSON)'),
+                    subtitle: const Text('Copy all recipes, stories, notes & twists to share or save'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () async {
+                      final json = store.exportCookbookJson();
+                      await Clipboard.setData(ClipboardData(text: json));
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Exported ${store.allRecipes.length} recipes as JSON to clipboard!',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  const Divider(height: 1, indent: 68),
+                  ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: HearthColors.goldTint,
+                      child: Icon(Icons.restore_rounded, color: HearthColors.antiqueGold),
+                    ),
+                    title: const Text('Restore Sample Heirloom Recipes'),
+                    subtitle: const Text('Reload the 6 illustrated family recipes & sample plan'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () async {
+                      final confirm = await showDialog<bool>(
+                        context: context,
+                        builder: (dc) => AlertDialog(
+                          title: const Text('Restore Sample Cookbook?'),
+                          content: const Text(
+                            'This will reset the cookbook, meal plan, and grocery list back to the original 6 illustrated heirloom recipes.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dc, false),
+                              child: const Text('Cancel'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(dc, true),
+                              child: const Text('Restore'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirm == true) {
+                        await store.restoreSampleCookbook();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Sample cookbook restored.')),
+                          );
+                        }
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+
+            const EditorialDivider(verticalPadding: 24),
+
+            // Contributors directory
+            SectionHeader(
+              title: 'Family Cooks',
+              subtitle: 'Every recipe preserved with the person who shared it',
+            ),
+            const SizedBox(height: 12),
+            for (final entry in byContributor.entries)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: HearthColors.cardCream,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: HearthColors.divider),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          ContributorAvatar(name: entry.key, radius: 20),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(entry.key, style: Theme.of(context).textTheme.titleMedium),
+                                Text(
+                                  '${entry.value.length} recipe${entry.value.length == 1 ? '' : 's'} shared',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: entry.value.map((r) {
+                          return ActionChip(
+                            label: Text(r.title),
+                            onPressed: () => onOpenRecipe(r),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _metricCard(String value, String label) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        decoration: BoxDecoration(
+          color: HearthColors.cardCream,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: HearthColors.divider),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: HearthTheme.serifDisplay(
+                fontSize: 26,
+                color: HearthColors.terracotta,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                color: HearthColors.walnut,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
