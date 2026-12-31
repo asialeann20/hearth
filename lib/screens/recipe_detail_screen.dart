@@ -189,7 +189,7 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
                     child: Icon(Icons.code_rounded, color: HearthColors.walnut),
                   ),
                   title: const Text('Copy Recipe JSON Backup'),
-                  subtitle: const Text('Portable format for importing into another Hearth app'),
+                  subtitle: const Text('Portable format for importing into another Kin app'),
                   onTap: () async {
                     final jsonStr = const JsonEncoder.withIndent('  ').convert(recipe.toJson());
                     await Clipboard.setData(ClipboardData(text: jsonStr));

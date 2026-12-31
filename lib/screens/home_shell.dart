@@ -91,7 +91,7 @@ class _HomeShellState extends State<HomeShell> {
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            'H',
+                            'K',
                             style: HearthTheme.serifDisplay(
                               fontSize: 22,
                               color: Colors.white,
@@ -100,7 +100,7 @@ class _HomeShellState extends State<HomeShell> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Hearth',
+                          'Kin',
                           style: HearthTheme.serifDisplay(
                             fontSize: 13,
                             color: HearthColors.espresso,
@@ -367,7 +367,7 @@ class _CookbookTabState extends State<_CookbookTab> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'HEARTH  •  ${store.familyName.toUpperCase()}',
+                                'KIN  •  ${store.familyName.toUpperCase()}',
                                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                                       color: HearthColors.terracotta,
                                       letterSpacing: 1.6,
@@ -1494,7 +1494,7 @@ class _FamilyHubTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Paste a Hearth shareable recipe link (https://hearth.family/#recipe=...) or exported JSON backup.',
+                'Paste a Kin shareable recipe link (https://asialeann20.github.io/hearth/#recipe=...) or exported JSON backup.',
               ),
               const SizedBox(height: 12),
               TextField(

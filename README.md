@@ -1,6 +1,6 @@
-# Hearth — Family Recipes
+# Kin — Family Recipes
 
-A warm, heirloom Flutter cookbook for preserving, cooking, and sharing family recipes across Web, Android, and iOS.
+Home-cooked family recipes, stories, and heirloom cards — preserved and shared across Web, Android, and iOS.
 
 **Live Web App:** https://asialeann20.github.io/hearth/
 

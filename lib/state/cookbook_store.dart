@@ -478,9 +478,9 @@ class CookbookStore extends ChangeNotifier {
   }
 
   String groceriesToShareText() {
-    if (_groceries.isEmpty) return 'Your Hearth grocery list is empty.';
+    if (_groceries.isEmpty) return 'Your Kin grocery list is empty.';
     final b = StringBuffer();
-    b.writeln('Hearth — $_familyName Grocery List');
+    b.writeln('Kin — $_familyName Grocery List');
     b.writeln();
     for (final aisle in kGroceryAisles) {
       final items = _groceries.where((g) => g.aisle == aisle).toList();
@@ -497,7 +497,7 @@ class CookbookStore extends ChangeNotifier {
   // --- Export / Import ---
   String exportCookbookJson() {
     final payload = {
-      'app': 'hearth',
+      'app': 'kin',
       'version': 1,
       'familyName': _familyName,
       'exportedAt': DateTime.now().toIso8601String(),

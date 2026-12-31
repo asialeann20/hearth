@@ -306,7 +306,7 @@ class HeirloomRecipeCard extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Hearth Family Cookbook',
+                    'Kin Family Cookbook',
                     style: HearthTheme.storyStyle(
                       fontSize: 10.5,
                       color: paperTheme.muted,
@@ -587,7 +587,7 @@ Future<Uint8List> buildHeirloomRecipePdf({
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
                       pw.Text(
-                        'Hearth Family Cookbook',
+                        'Kin Family Cookbook',
                         style: pw.TextStyle(
                           fontSize: 8.5,
                           font: pw.Font.timesItalic(),

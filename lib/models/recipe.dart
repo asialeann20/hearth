@@ -521,7 +521,7 @@ class Recipe {
         b.writeln('– ${v.label} (${v.author}): ${v.note}');
       }
     }
-    b.writeln('\nShared via Hearth Family Cookbook');
+    b.writeln('\nShared via Kin Family Cookbook');
     return b.toString().trim();
   }
 
@@ -532,7 +532,7 @@ class Recipe {
     final compressed = kIsWeb ? rawBytes : gzip.encode(rawBytes);
     final prefix = kIsWeb ? 'r1_' : 'rz1_';
     final encoded = '$prefix${base64Url.encode(compressed).replaceAll('=', '')}';
-    return 'https://hearth.family/#recipe=$encoded';
+    return 'https://asialeann20.github.io/hearth/#recipe=$encoded';
   }
 
   /// Decodes a recipe from a share link, raw payload, or JSON string.

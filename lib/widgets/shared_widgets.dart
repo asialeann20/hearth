@@ -45,7 +45,7 @@ class _WarmPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initial = title.trim().isNotEmpty ? title.trim()[0].toUpperCase() : 'H';
+    final initial = title.trim().isNotEmpty ? title.trim()[0].toUpperCase() : 'K';
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(

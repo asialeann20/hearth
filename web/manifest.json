@@ -1,11 +1,11 @@
 {
-    "name": "hearth",
-    "short_name": "hearth",
+    "name": "Kin",
+    "short_name": "Kin",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FAF5EE",
+    "theme_color": "#B54D32",
+    "description": "Home-cooked family recipes, stories, and heirloom cards.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

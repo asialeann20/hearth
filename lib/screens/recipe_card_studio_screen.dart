@@ -85,10 +85,10 @@ class _RecipeCardStudioScreenState extends State<RecipeCardStudioScreen> {
             XFile.fromData(
               pngBytes,
               mimeType: 'image/png',
-              name: '${safeName}_hearth_card.png',
+              name: '${safeName}_kin_card.png',
             ),
           ],
-          text: '${widget.recipe.title} — from Hearth Family Cookbook',
+          text: '${widget.recipe.title} — from Kin Family Cookbook',
         ),
       );
     } catch (_) {

@@ -50,7 +50,7 @@ class _HearthAppState extends State<HearthApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Hearth — Family Recipes',
+      title: 'Kin — Family Recipes',
       debugShowCheckedModeBanner: false,
       theme: HearthTheme.build(),
       scaffoldMessengerKey: _messengerKey,
@@ -73,7 +73,7 @@ class _HearthAppState extends State<HearthApp> {
                       ),
                       alignment: Alignment.center,
                       child: Text(
-                        'H',
+                        'K',
                         style: HearthTheme.serifDisplay(
                           fontSize: 32,
                           color: Colors.white,
@@ -82,7 +82,7 @@ class _HearthAppState extends State<HearthApp> {
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      'Hearth',
+                      'Kin',
                       style: HearthTheme.serifDisplay(fontSize: 28),
                     ),
                     const SizedBox(height: 6),
