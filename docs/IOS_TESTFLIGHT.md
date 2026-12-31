@@ -42,7 +42,7 @@ In your repo: **Settings → Secrets and variables → Actions → New repositor
 
 | Secret Name | Value |
 | :--- | :--- |
-| `APPLE_TEAM_ID` | Your 10-character Apple Team ID |
+| `APPLE_TEAM_ID` | ✅ Already saved (`P5NHUDHW53`) |
 | `ASC_KEY_ID` | Your App Store Connect API Key ID |
 | `ASC_ISSUER_ID` | Your App Store Connect Issuer ID |
 | `ASC_PRIVATE_KEY_B64` | Base64 text of your `.p8` file |
