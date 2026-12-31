@@ -81,11 +81,16 @@ jobs:
           echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
 
       - name: Import optional Apple Distribution certificate (.p12)
-        if: ${{ inputs.mode == 'testflight' && secrets.IOS_DIST_CERT_P12_B64 != '' }}
+        if: ${{ inputs.mode == 'testflight' }}
         env:
           IOS_DIST_CERT_P12_B64: ${{ secrets.IOS_DIST_CERT_P12_B64 }}
           IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
         run: |
+          if [ -z "$IOS_DIST_CERT_P12_B64" ]; then
+            echo "No IOS_DIST_CERT_P12_B64 provided; using Xcode automatic signing."
+            exit 0
+          fi
+
           KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
           KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
           CERT_PATH="$RUNNER_TEMP/distribution.p12"
