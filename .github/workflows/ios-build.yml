@@ -12,6 +12,16 @@ on:
           - verify-secrets
           - unsigned
           - testflight
+      runner:
+        description: 'GitHub macOS runner pool (switch if one pool is busy)'
+        required: false
+        default: 'macos-26-intel'
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-15-intel
+          - macos-15
+          - macos-latest
 
 jobs:
   verify-apple-secrets:
@@ -109,7 +119,7 @@ jobs:
     name: Build Kin for iOS
     needs: [verify-apple-secrets]
     if: ${{ !cancelled() && (inputs.mode == 'unsigned' || (inputs.mode == 'testflight' && needs.verify-apple-secrets.result == 'success')) }}
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 35
 
     steps:
