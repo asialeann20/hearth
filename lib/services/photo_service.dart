@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -27,19 +26,24 @@ class PhotoUploadResult {
   final bool uploadedToCloud;
 }
 
-/// Handles picking recipe photos from camera or photo library and uploading
-/// them to Firebase Storage (with a compact data-URI fallback when offline).
+/// Handles picking recipe photos from camera or photo library and encoding
+/// them as compact inline data URIs so they sync cleanly via the free Cloud
+/// Firestore Spark plan (no Blaze billing / Firebase Storage required).
 class PhotoService {
   PhotoService({ImagePicker? picker}) : _picker = picker ?? ImagePicker();
 
   final ImagePicker _picker;
 
+  /// Keeps photos safely below Cloud Firestore's 1 MiB document size limit
+  /// (leaving generous room for ingredients, steps, stories, and comments).
+  static const int maxInlineBytes = 650 * 1024;
+
   Future<PickedRecipePhoto?> pickPhoto(ImageSource source) async {
     final file = await _picker.pickImage(
       source: source,
-      maxWidth: 1400,
-      maxHeight: 1400,
-      imageQuality: 82,
+      maxWidth: 860,
+      maxHeight: 860,
+      imageQuality: 68,
     );
     if (file == null) return null;
     final bytes = await file.readAsBytes();
@@ -57,35 +61,14 @@ class PhotoService {
     required String cookbookId,
     required bool useCloud,
   }) async {
-    if (useCloud && cookbookId.trim().isNotEmpty) {
-      try {
-        final fileName = 'recipe_${DateTime.now().millisecondsSinceEpoch}.${photo.extension}';
-        final ref = FirebaseStorage.instance
-            .ref()
-            .child('cookbooks')
-            .child(cookbookId)
-            .child('recipes')
-            .child(fileName);
-        final snapshot = await ref.putData(
-          photo.bytes,
-          SettableMetadata(contentType: photo.mimeType),
-        );
-        final downloadUrl = await snapshot.ref.getDownloadURL();
-        return PhotoUploadResult(url: downloadUrl, uploadedToCloud: true);
-      } catch (e) {
-        return PhotoUploadResult(
-          errorMessage: 'Cloud upload failed (check Firebase Storage rules): $e',
-        );
-      }
-    }
-
-    // Offline / local fallback: store compact inline data URI.
-    if (photo.bytes.lengthInBytes > 900 * 1024) {
-      return const PhotoUploadResult(
-        errorMessage: 'That photo is too large for offline storage. Try a smaller image.',
+    if (photo.bytes.lengthInBytes > maxInlineBytes) {
+      final kb = (photo.bytes.lengthInBytes / 1024).round();
+      return PhotoUploadResult(
+        errorMessage:
+            'This photo is $kb KB (max 650 KB on the free plan). Try taking a photo with the camera or choosing a smaller image.',
       );
     }
     final dataUri = 'data:${photo.mimeType};base64,${base64Encode(photo.bytes)}';
-    return PhotoUploadResult(url: dataUri, uploadedToCloud: false);
+    return PhotoUploadResult(url: dataUri, uploadedToCloud: useCloud);
   }
 }

@@ -71,6 +71,6 @@ Paste into **App Review Information → Notes**:
 - [x] `web/.well-known/apple-app-site-association` added with `P5NHUDHW53.com.asialeann20.kin`
 - [ ] In **Apple Developer → Identifiers → `com.asialeann20.kin`**, verify **Sign in with Apple** and **Associated Domains** are checked and saved
 - [ ] In **Firebase Console → Authentication → Sign-in method**, toggle **Apple** ON
-- [ ] In **Firebase Console → Storage**, click **Get started** and paste `storage.rules` → **Publish**
+- [x] Recipe photos compress and sync directly inside Cloud Firestore (100% free Spark plan — no Blaze billing needed)
 - [ ] In **Firebase Console → Firestore → Rules**, make sure `firestore.rules` is published
 - [ ] Before **April 2027**, switch the GitHub Actions runner to `xcode-27` (iOS 27 SDK) to satisfy Apple's April 2027 SDK requirement and unlock full edge-to-edge iPhone Duo canvas
