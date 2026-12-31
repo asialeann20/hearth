@@ -94,24 +94,41 @@ jobs:
           assert der[i] == 2; slen = der[i+1]; s = der[i+2:i+2+slen]
           sig = b64u(r[-32:].rjust(32, b"\x00") + s[-32:].rjust(32, b"\x00"))
           jwt = f"{hdr}.{pay}.{sig}"
-          req = urllib.request.Request(
-              "https://api.appstoreconnect.apple.com/v1/apps?limit=5",
-              headers={"Authorization": f"Bearer {jwt}"},
-          )
-          try:
-              with urllib.request.urlopen(req, timeout=20) as resp:
-                  data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-                  bundles = [a.get("attributes", {}).get("bundleId") for a in data.get("data", [])]
-                  print(f"HTTP {resp.status} :: apps={bundles}")
-          except urllib.error.HTTPError as e:
-              body = e.read().decode("utf-8", errors="ignore")[:300]
-              print(f"HTTP {e.code} :: {body}")
+          def get(path):
+              req = urllib.request.Request(
+                  f"https://api.appstoreconnect.apple.com{path}",
+                  headers={"Authorization": f"Bearer {jwt}"},
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      return resp.status, json.loads(resp.read().decode("utf-8", errors="ignore"))
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode("utf-8", errors="ignore")[:220]
+          s_apps, d_apps = get("/v1/apps?limit=5")
+          if s_apps == 200:
+              bundles = [a.get("attributes", {}).get("bundleId") for a in d_apps.get("data", [])]
+              print(f"HTTP 200 :: apps={bundles}")
+          else:
+              print(f"HTTP {s_apps} :: {d_apps}")
+          s_certs, d_certs = get("/v1/certificates?limit=10")
+          if s_certs == 200:
+              certs = [f"{c.get('attributes',{}).get('certificateType')}:{c.get('attributes',{}).get('name')}" for c in d_certs.get("data", [])]
+              print(f"CERTS HTTP 200 :: count={len(certs)} {certs}")
+          else:
+              print(f"CERTS HTTP {s_certs} :: {d_certs}")
+          s_prof, d_prof = get("/v1/profiles?limit=10")
+          if s_prof == 200:
+              profs = [p.get("attributes",{}).get("name") for p in d_prof.get("data", [])]
+              print(f"PROFILES HTTP 200 :: count={len(profs)} {profs}")
+          else:
+              print(f"PROFILES HTTP {s_prof} :: {d_prof}")
           PY
           )"
           rm -f "$KEY_PATH"
-          echo "App Store Connect API check: $ASC_STATUS"
-          if ! echo "$ASC_STATUS" | grep -q "^HTTP 200"; then
-            echo "::error::App Store Connect rejected your API credentials ($ASC_STATUS)."
+          echo "App Store Connect API check:"
+          echo "$ASC_STATUS"
+          if ! echo "$ASC_STATUS" | head -n 1 | grep -q "^HTTP 200"; then
+            echo "::error::App Store Connect rejected your API credentials."
             exit 1
           fi
 
