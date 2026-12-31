@@ -294,4 +294,81 @@ void main() {
     expect(store.cookbooks.length, 1); // reuses existing "Have To Try It"
     expect(store.allRecipes.length, 2);
   });
+
+  test('CookbookStore persists paper, font, corner, and layout customization and resets cleanly',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = CookbookStore();
+    await store.load(userId: 'u-style-test');
+
+    expect(store.paperStyleId, 'linen');
+    expect(store.fontStyleId, 'heirloom');
+    expect(store.cornerStyleId, 'rounded');
+    expect(store.cookbookLayout, 'cards');
+
+    await store.setThemePalette('amalfi');
+    await store.setPaperStyle('midnight');
+    await store.setFontStyle('handwritten');
+    await store.setCornerStyle('plush');
+    await store.setCookbookLayout('list');
+
+    final reloaded = CookbookStore();
+    await reloaded.load(userId: 'u-style-test');
+    expect(reloaded.themePaletteId, 'amalfi');
+    expect(reloaded.paperStyleId, 'midnight');
+    expect(reloaded.fontStyleId, 'handwritten');
+    expect(reloaded.cornerStyleId, 'plush');
+    expect(reloaded.cookbookLayout, 'list');
+
+    await reloaded.resetCustomization();
+    expect(reloaded.themePaletteId, 'terracotta');
+    expect(reloaded.paperStyleId, 'linen');
+    expect(reloaded.fontStyleId, 'heirloom');
+    expect(reloaded.cornerStyleId, 'rounded');
+    expect(reloaded.cookbookLayout, 'cards');
+  });
+
+  testWidgets('Family tab is separated from Settings & Style studio', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(951, 669);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final auth = LocalAuthService();
+    await auth.load();
+    await auth.signUpWithEmail(
+      displayName: 'Asia',
+      email: 'asia@kin.test',
+      password: 'password123',
+    );
+    final store = CookbookStore();
+    await store.load(userId: auth.currentUser!.id, defaultKitchenName: 'Asia');
+
+    await tester.pumpWidget(HearthApp(authService: auth, store: store));
+    await tester.pumpAndSettle();
+
+    // Open Family tab: no App Colors / Sign Out / Delete Account clutter there
+    await tester.tap(find.text('Family'));
+    await tester.pumpAndSettle();
+    expect(find.text('FAMILY CIRCLE'), findsOneWidget);
+    expect(find.text('App Colors'), findsNothing);
+    expect(find.text('Sign Out'), findsNothing);
+
+    // Tap Settings & Style button -> opens Kitchen Studio
+    await tester.tap(find.byTooltip('Settings & Style').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Kitchen Studio'), findsOneWidget);
+    expect(find.text('Color Palette'), findsOneWidget);
+    expect(find.text('Paper & Mood'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('Midnight'), 200);
+    await tester.tap(find.text('Midnight'));
+    await tester.pumpAndSettle();
+    expect(store.paperStyleId, 'midnight');
+
+    await tester.scrollUntilVisible(find.text('Font Style'), 200);
+    expect(find.text('Font Style'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Cards & Layout'), 200);
+    expect(find.text('Cards & Layout'), findsOneWidget);
+  });
 }

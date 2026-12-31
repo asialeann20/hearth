@@ -72,13 +72,14 @@ class _WarmPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final initial = title.trim().isNotEmpty ? title.trim()[0].toUpperCase() : 'K';
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [HearthColors.parchment, HearthColors.warmSand],
+          colors: [cs.surfaceContainerLow, cs.surfaceContainerHigh],
         ),
       ),
       child: Center(
@@ -88,17 +89,17 @@ class _WarmPlaceholder extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             border: Border.all(
-              color: HearthColors.terracotta.withValues(alpha: 0.35),
+              color: cs.primary.withValues(alpha: 0.4),
               width: 1.5,
             ),
-            color: HearthColors.cardCream.withValues(alpha: 0.7),
+            color: cs.surfaceContainerLowest.withValues(alpha: 0.8),
           ),
           alignment: Alignment.center,
           child: Text(
             initial,
             style: HearthTheme.serifDisplay(
               fontSize: 28,
-              color: HearthColors.terracotta,
+              color: cs.primary,
             ),
           ),
         ),
@@ -111,29 +112,32 @@ class TagPill extends StatelessWidget {
   const TagPill({
     super.key,
     required this.label,
-    this.background = HearthColors.parchment,
-    this.foreground = HearthColors.walnut,
+    this.background,
+    this.foreground,
     this.borderColor,
     this.icon,
     this.compact = false,
   });
 
   final String label;
-  final Color background;
-  final Color foreground;
+  final Color? background;
+  final Color? foreground;
   final Color? borderColor;
   final IconData? icon;
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final bg = background ?? cs.surfaceContainerLow;
+    final fg = foreground ?? cs.onSurfaceVariant;
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: compact ? 8 : 10,
         vertical: compact ? 3.5 : 5,
       ),
       decoration: BoxDecoration(
-        color: background,
+        color: bg,
         borderRadius: BorderRadius.circular(HearthRadii.pill),
         border: borderColor != null ? Border.all(color: borderColor!) : null,
       ),
@@ -141,7 +145,7 @@ class TagPill extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: compact ? 11 : 13, color: foreground),
+            Icon(icon, size: compact ? 11 : 13, color: fg),
             const SizedBox(width: 4),
           ],
           Text(
@@ -149,7 +153,7 @@ class TagPill extends StatelessWidget {
             style: TextStyle(
               fontSize: compact ? 10.5 : 11.5,
               fontWeight: FontWeight.w600,
-              color: foreground,
+              color: fg,
               letterSpacing: 0.2,
             ),
           ),
@@ -164,15 +168,17 @@ class RatingStars extends StatelessWidget {
     super.key,
     required this.rating,
     this.size = 15,
-    this.color = HearthColors.antiqueGold,
+    this.color,
   });
 
   final double rating;
   final double size;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final activeColor = color ?? cs.tertiary;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: List.generate(5, (index) {
@@ -185,7 +191,7 @@ class RatingStars extends StatelessWidget {
                   ? Icons.star_half_rounded
                   : Icons.star_outline_rounded,
           size: size,
-          color: filled || half ? color : HearthColors.divider,
+          color: filled || half ? activeColor : cs.outline,
         );
       }),
     );
@@ -196,29 +202,30 @@ class EditorialDivider extends StatelessWidget {
   const EditorialDivider({
     super.key,
     this.symbol = '✦',
-    this.color = HearthColors.antiqueGold,
+    this.color,
     this.verticalPadding = 16,
   });
 
   final String symbol;
-  final Color color;
+  final Color? color;
   final double verticalPadding;
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: EdgeInsets.symmetric(vertical: verticalPadding),
       child: Row(
         children: [
-          Expanded(child: Container(height: 1, color: HearthColors.divider)),
+          Expanded(child: Container(height: 1, color: cs.outline)),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Text(
               symbol,
-              style: TextStyle(fontSize: 12, color: color, height: 1),
+              style: TextStyle(fontSize: 12, color: color ?? cs.tertiary, height: 1),
             ),
           ),
-          Expanded(child: Container(height: 1, color: HearthColors.divider)),
+          Expanded(child: Container(height: 1, color: cs.outline)),
         ],
       ),
     );
@@ -266,17 +273,18 @@ class ContributorAvatar extends StatelessWidget {
     super.key,
     required this.name,
     this.radius = 18,
-    this.background = HearthColors.terracottaTint,
-    this.foreground = HearthColors.terracottaDark,
+    this.background,
+    this.foreground,
   });
 
   final String name;
   final double radius;
-  final Color background;
-  final Color foreground;
+  final Color? background;
+  final Color? foreground;
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final words = name
         .replaceAll(RegExp(r'[^A-Za-z0-9\s]'), ' ')
         .trim()
@@ -291,12 +299,12 @@ class ContributorAvatar extends StatelessWidget {
 
     return CircleAvatar(
       radius: radius,
-      backgroundColor: background,
+      backgroundColor: background ?? cs.primaryContainer,
       child: Text(
         initials,
         style: HearthTheme.serifDisplay(
           fontSize: radius * 0.78,
-          color: foreground,
+          color: foreground ?? cs.onPrimaryContainer,
           fontWeight: FontWeight.w600,
         ),
       ),

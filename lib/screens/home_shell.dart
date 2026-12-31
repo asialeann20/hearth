@@ -9,6 +9,7 @@ import '../widgets/cookbook_sheets.dart';
 import '../widgets/shared_widgets.dart';
 import 'recipe_detail_screen.dart';
 import 'recipe_editor_screen.dart';
+import 'settings_screen.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({
@@ -30,6 +31,20 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
+
+  void _openSettings() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SettingsScreen(
+          store: widget.store,
+          currentUser: widget.currentUser,
+          onSignOut: widget.onSignOut,
+          onDeleteAccount: widget.onDeleteAccount,
+        ),
+      ),
+    );
+  }
 
   Future<void> _openRecipe(Recipe recipe) async {
     await Navigator.push(
@@ -71,7 +86,8 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final primaryColor = Theme.of(context).colorScheme.primary;
+    final cs = Theme.of(context).colorScheme;
+    final primaryColor = cs.primary;
     return ListenableBuilder(
       listenable: widget.store,
       builder: (context, _) {
@@ -83,6 +99,7 @@ class _HomeShellState extends State<HomeShell> {
             store: widget.store,
             onOpenRecipe: _openRecipe,
             onAddRecipe: _addNewRecipe,
+            onOpenSettings: _openSettings,
           ),
           _MealPlannerTab(
             store: widget.store,
@@ -92,8 +109,7 @@ class _HomeShellState extends State<HomeShell> {
           _FamilyHubTab(
             store: widget.store,
             currentUser: widget.currentUser,
-            onSignOut: widget.onSignOut,
-            onDeleteAccount: widget.onDeleteAccount,
+            onOpenSettings: _openSettings,
             onOpenRecipe: _openRecipe,
             onOpenCookbook: (cookbookId) {
               widget.store.setActiveCookbook(cookbookId);
@@ -140,10 +156,26 @@ class _HomeShellState extends State<HomeShell> {
                             'Kin',
                             style: HearthTheme.serifDisplay(
                               fontSize: 13,
-                              color: HearthColors.espresso,
+                              color: cs.onSurface,
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                    trailing: Expanded(
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: IconButton(
+                            tooltip: 'Settings & Style',
+                            onPressed: _openSettings,
+                            icon: Icon(
+                              Icons.settings_outlined,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                     destinations: [
@@ -209,8 +241,8 @@ class _HomeShellState extends State<HomeShell> {
                 )
               : null,
           bottomNavigationBar: DecoratedBox(
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: HearthColors.divider)),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: cs.outline)),
             ),
             child: NavigationBar(
               selectedIndex: _tabIndex,
@@ -229,13 +261,13 @@ class _HomeShellState extends State<HomeShell> {
                 NavigationDestination(
                   icon: Badge(
                     isLabelVisible: groceryBadgeCount > 0,
-                    backgroundColor: HearthColors.terracotta,
+                    backgroundColor: primaryColor,
                     label: Text('$groceryBadgeCount'),
                     child: const Icon(Icons.shopping_basket_outlined),
                   ),
                   selectedIcon: Badge(
                     isLabelVisible: groceryBadgeCount > 0,
-                    backgroundColor: HearthColors.terracotta,
+                    backgroundColor: primaryColor,
                     label: Text('$groceryBadgeCount'),
                     child: const Icon(Icons.shopping_basket_rounded),
                   ),
@@ -263,11 +295,13 @@ class _CookbookTab extends StatefulWidget {
     required this.store,
     required this.onOpenRecipe,
     required this.onAddRecipe,
+    required this.onOpenSettings,
   });
 
   final CookbookStore store;
   final ValueChanged<Recipe> onOpenRecipe;
   final VoidCallback onAddRecipe;
+  final VoidCallback onOpenSettings;
 
   @override
   State<_CookbookTab> createState() => _CookbookTabState();
@@ -287,6 +321,7 @@ class _CookbookTabState extends State<_CookbookTab> {
       context: context,
       isScrollControlled: true,
       builder: (context) {
+        final cs = Theme.of(context).colorScheme;
         return ListenableBuilder(
           listenable: widget.store,
           builder: (context, _) {
@@ -302,7 +337,7 @@ class _CookbookTabState extends State<_CookbookTab> {
                         width: 40,
                         height: 4,
                         decoration: BoxDecoration(
-                          color: HearthColors.divider,
+                          color: cs.outline,
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
@@ -333,7 +368,7 @@ class _CookbookTabState extends State<_CookbookTab> {
                           label: Text(
                             tag,
                             style: TextStyle(
-                              color: selected ? Colors.white : HearthColors.walnut,
+                              color: selected ? Colors.white : cs.onSurfaceVariant,
                               fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                             ),
                           ),
@@ -354,7 +389,7 @@ class _CookbookTabState extends State<_CookbookTab> {
                           label: Text(
                             tag,
                             style: TextStyle(
-                              color: selected ? Colors.white : HearthColors.walnut,
+                              color: selected ? Colors.white : cs.onSurfaceVariant,
                               fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                             ),
                           ),
@@ -383,93 +418,112 @@ class _CookbookTabState extends State<_CookbookTab> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final store = widget.store;
     final recipes = store.filteredRecipes;
     final featured = store.featuredRecipe;
     final showFeatured = featured != null &&
         store.searchQuery.trim().isEmpty &&
-        store.activeFilterCount == 0;
+        store.activeFilterCount == 0 &&
+        store.cookbookLayout == 'cards';
+    final corners = store.themeConfig.corners;
 
     if (store.cookbooks.isEmpty) {
       return SafeArea(
         child: ContentFrame(
           maxWidth: 680,
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 72,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      color: HearthColors.parchment,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: HearthColors.divider),
-                    ),
-                    child: const Icon(
-                      Icons.menu_book_outlined,
-                      size: 34,
-                      color: HearthColors.terracotta,
-                    ),
+          child: Stack(
+            children: [
+              Positioned(
+                top: 10,
+                right: 14,
+                child: IconButton.filledTonal(
+                  style: IconButton.styleFrom(
+                    backgroundColor: cs.surfaceContainerLow,
                   ),
-                  const SizedBox(height: 20),
-                  Text(
-                    'Welcome to ${store.familyName}',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.displayMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Your shelf is completely blank and private. Start your own cookbook, or enter an invite code to join a shared family book.',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                          color: HearthColors.walnut,
-                        ),
-                  ),
-                  const SizedBox(height: 26),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 10,
-                    alignment: WrapAlignment.center,
+                  tooltip: 'Settings & Style',
+                  onPressed: widget.onOpenSettings,
+                  icon: Icon(Icons.settings_outlined, color: cs.onSurfaceVariant),
+                ),
+              ),
+              Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      FilledButton.icon(
-                        onPressed: () async {
-                          final created = await showCookbookEditorDialog(context, store);
-                          if (created != null) {
-                            await store.setActiveCookbook(created.id);
-                          }
-                        },
-                        icon: const Icon(Icons.add_rounded, size: 20),
-                        label: const Text('Create Your First Cookbook'),
+                      Container(
+                        width: 72,
+                        height: 72,
+                        decoration: BoxDecoration(
+                          color: cs.surfaceContainerLow,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: cs.outline),
+                        ),
+                        child: Icon(
+                          Icons.menu_book_outlined,
+                          size: 34,
+                          color: cs.primary,
+                        ),
                       ),
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          final saved = await showSaveRecipeLinkSheet(context, store);
-                          if (saved != null && context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Saved "${saved.title}" to ${store.cookbookById(saved.cookbookId)?.name ?? 'Have To Try It'}!',
-                                ),
-                              ),
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.bookmark_add_outlined, size: 18),
-                        label: const Text('Save Recipe Link'),
+                      const SizedBox(height: 20),
+                      Text(
+                        'Welcome to ${store.familyName}',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.displayMedium,
                       ),
-                      OutlinedButton.icon(
-                        onPressed: () => showJoinByInviteDialog(context, store),
-                        icon: const Icon(Icons.key_rounded, size: 18),
-                        label: const Text('Join with Invite Code'),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Your shelf is completely blank and private. Start your own cookbook, or enter an invite code to join a shared family book.',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                      ),
+                      const SizedBox(height: 26),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 10,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: () async {
+                              final created = await showCookbookEditorDialog(context, store);
+                              if (created != null) {
+                                await store.setActiveCookbook(created.id);
+                              }
+                            },
+                            icon: const Icon(Icons.add_rounded, size: 20),
+                            label: const Text('Create Your First Cookbook'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final saved = await showSaveRecipeLinkSheet(context, store);
+                              if (saved != null && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Saved "${saved.title}" to ${store.cookbookById(saved.cookbookId)?.name ?? 'Have To Try It'}!',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                            label: const Text('Save Recipe Link'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => showJoinByInviteDialog(context, store),
+                            icon: const Icon(Icons.key_rounded, size: 18),
+                            label: const Text('Join with Invite Code'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       );
@@ -497,7 +551,7 @@ class _CookbookTabState extends State<_CookbookTab> {
                               Text(
                                 'KIN  •  ${store.familyName.toUpperCase()}',
                                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                      color: HearthColors.terracotta,
+                                      color: cs.primary,
                                       letterSpacing: 1.6,
                                     ),
                               ),
@@ -518,9 +572,9 @@ class _CookbookTabState extends State<_CookbookTab> {
                                         ),
                                       ),
                                       const SizedBox(width: 6),
-                                      const Icon(
+                                      Icon(
                                         Icons.keyboard_arrow_down_rounded,
-                                        color: HearthColors.walnut,
+                                        color: cs.onSurfaceVariant,
                                         size: 28,
                                       ),
                                     ],
@@ -532,7 +586,7 @@ class _CookbookTabState extends State<_CookbookTab> {
                         ),
                         IconButton.filledTonal(
                           style: IconButton.styleFrom(
-                            backgroundColor: HearthColors.parchment,
+                            backgroundColor: cs.surfaceContainerLow,
                           ),
                           tooltip: 'Save Link (TikTok / FB / Web)',
                           onPressed: () async {
@@ -547,17 +601,17 @@ class _CookbookTabState extends State<_CookbookTab> {
                               );
                             }
                           },
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.bookmark_add_outlined,
-                            color: HearthColors.walnut,
+                            color: cs.onSurfaceVariant,
                           ),
                         ),
                         const SizedBox(width: 6),
                         IconButton.filledTonal(
                           style: IconButton.styleFrom(
                             backgroundColor: store.favoritesOnly
-                                ? HearthColors.terracottaTint
-                                : HearthColors.parchment,
+                                ? cs.primaryContainer
+                                : cs.surfaceContainerLow,
                           ),
                           tooltip: 'Show Favorites Only',
                           onPressed: store.toggleFavoritesOnly,
@@ -565,9 +619,19 @@ class _CookbookTabState extends State<_CookbookTab> {
                             store.favoritesOnly
                                 ? Icons.favorite_rounded
                                 : Icons.favorite_border_rounded,
-                            color: store.favoritesOnly
-                                ? HearthColors.terracotta
-                                : HearthColors.walnut,
+                            color: store.favoritesOnly ? cs.primary : cs.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        IconButton.filledTonal(
+                          style: IconButton.styleFrom(
+                            backgroundColor: cs.surfaceContainerLow,
+                          ),
+                          tooltip: 'Settings & Style',
+                          onPressed: widget.onOpenSettings,
+                          icon: Icon(
+                            Icons.settings_outlined,
+                            color: cs.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -582,7 +646,7 @@ class _CookbookTabState extends State<_CookbookTab> {
                         _CookbookShelfPill(
                           label: 'All (${store.allRecipes.length})',
                           selected: store.activeCookbookId == kAllCookbooksId,
-                          color: HearthColors.terracotta,
+                          color: cs.primary,
                           onTap: () => store.setActiveCookbook(kAllCookbooksId),
                         ),
                         for (final book in store.cookbooks)
@@ -594,9 +658,9 @@ class _CookbookTabState extends State<_CookbookTab> {
                             onTap: () => store.setActiveCookbook(book.id),
                           ),
                         Material(
-                          color: HearthColors.parchment,
-                          shape: const StadiumBorder(
-                            side: BorderSide(color: HearthColors.divider),
+                          color: cs.surfaceContainerLow,
+                          shape: StadiumBorder(
+                            side: BorderSide(color: cs.outline),
                           ),
                           clipBehavior: Clip.antiAlias,
                           child: InkWell(
@@ -606,20 +670,19 @@ class _CookbookTabState extends State<_CookbookTab> {
                                 await store.setActiveCookbook(created.id);
                               }
                             },
-                            child: const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.add_rounded,
-                                      size: 15, color: HearthColors.terracottaDark),
-                                  SizedBox(width: 4),
+                                  Icon(Icons.add_rounded, size: 15, color: cs.primary),
+                                  const SizedBox(width: 4),
                                   Text(
                                     'New Cookbook',
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
-                                      color: HearthColors.terracottaDark,
+                                      color: cs.primary,
                                     ),
                                   ),
                                 ],
@@ -628,26 +691,26 @@ class _CookbookTabState extends State<_CookbookTab> {
                           ),
                         ),
                         Material(
-                          color: HearthColors.sageTint,
+                          color: cs.secondaryContainer,
                           shape: StadiumBorder(
-                            side: BorderSide(color: HearthColors.sage.withValues(alpha: 0.3)),
+                            side: BorderSide(color: cs.secondary.withValues(alpha: 0.35)),
                           ),
                           clipBehavior: Clip.antiAlias,
                           child: InkWell(
                             onTap: () => showJoinByInviteDialog(context, store),
-                            child: const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.key_rounded, size: 14, color: HearthColors.sage),
-                                  SizedBox(width: 4),
+                                  Icon(Icons.key_rounded, size: 14, color: cs.onSecondaryContainer),
+                                  const SizedBox(width: 4),
                                   Text(
                                     'Join Code',
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
-                                      color: Color(0xFF2D3C2C),
+                                      color: cs.onSecondaryContainer,
                                     ),
                                   ),
                                 ],
@@ -668,9 +731,9 @@ class _CookbookTabState extends State<_CookbookTab> {
                             onChanged: store.setSearchQuery,
                             decoration: InputDecoration(
                               hintText: 'Search recipes, ingredients, or family cooks...',
-                              prefixIcon: const Icon(
+                              prefixIcon: Icon(
                                 Icons.search_rounded,
-                                color: HearthColors.taupe,
+                                color: cs.onSurfaceVariant,
                               ),
                               suffixIcon: store.searchQuery.isNotEmpty
                                   ? IconButton(
@@ -688,7 +751,7 @@ class _CookbookTabState extends State<_CookbookTab> {
                         Badge(
                           isLabelVisible: store.selectedDietary.isNotEmpty ||
                               store.selectedOccasions.isNotEmpty,
-                          backgroundColor: HearthColors.terracotta,
+                          backgroundColor: cs.primary,
                           label: Text(
                             '${store.selectedDietary.length + store.selectedOccasions.length}',
                           ),
@@ -697,7 +760,7 @@ class _CookbookTabState extends State<_CookbookTab> {
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.all(14),
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(corners.inputRadius + 2),
                               ),
                             ),
                             child: const Icon(Icons.tune_rounded, size: 20),
@@ -725,7 +788,7 @@ class _CookbookTabState extends State<_CookbookTab> {
                         label: Text(
                           cat,
                           style: TextStyle(
-                            color: selected ? Colors.white : HearthColors.walnut,
+                            color: selected ? Colors.white : cs.onSurfaceVariant,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -746,6 +809,7 @@ class _CookbookTabState extends State<_CookbookTab> {
                   padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
                   child: _FeaturedHeirloomBanner(
                     recipe: featured,
+                    cardRadius: corners.cardRadius,
                     onTap: () => widget.onOpenRecipe(featured),
                     onFavorite: () => store.toggleFavorite(featured.id),
                   ),
@@ -778,8 +842,7 @@ class _CookbookTabState extends State<_CookbookTab> {
                   padding: const EdgeInsets.all(36),
                   child: Column(
                     children: [
-                      const Icon(Icons.menu_book_outlined,
-                          size: 48, color: HearthColors.taupe),
+                      Icon(Icons.menu_book_outlined, size: 48, color: cs.onSurfaceVariant),
                       const SizedBox(height: 12),
                       Text(
                         store.activeFilterCount > 0 || store.searchQuery.isNotEmpty
@@ -823,28 +886,56 @@ class _CookbookTabState extends State<_CookbookTab> {
                   ),
                 ),
               )
+            else if (store.cookbookLayout == 'list')
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+                sliver: SliverList.separated(
+                  itemCount: recipes.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final recipe = recipes[index];
+                    return _RecipeListTile(
+                      recipe: recipe,
+                      cardRadius: corners.cardRadius,
+                      onTap: () => widget.onOpenRecipe(recipe),
+                      onToggleFavorite: () => store.toggleFavorite(recipe.id),
+                    );
+                  },
+                ),
+              )
             else
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
                 sliver: SliverLayoutBuilder(
                   builder: (context, constraints) {
-                    final crossCount = constraints.crossAxisExtent >= 860
-                        ? 3
-                        : constraints.crossAxisExtent >= 520
-                            ? 2
-                            : 1;
+                    final compact = store.cookbookLayout == 'grid';
+                    final crossCount = compact
+                        ? (constraints.crossAxisExtent >= 860
+                            ? 4
+                            : constraints.crossAxisExtent >= 520
+                                ? 3
+                                : 2)
+                        : (constraints.crossAxisExtent >= 860
+                            ? 3
+                            : constraints.crossAxisExtent >= 520
+                                ? 2
+                                : 1);
                     return SliverGrid(
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: crossCount,
-                        mainAxisSpacing: 16,
-                        crossAxisSpacing: 16,
-                        childAspectRatio: crossCount == 1 ? 1.02 : 0.78,
+                        mainAxisSpacing: compact ? 12 : 16,
+                        crossAxisSpacing: compact ? 12 : 16,
+                        childAspectRatio: compact
+                            ? 0.78
+                            : (crossCount == 1 ? 1.02 : 0.78),
                       ),
                       delegate: SliverChildBuilderDelegate(
                         (context, index) {
                           final recipe = recipes[index];
                           return _RecipeCardTile(
                             recipe: recipe,
+                            cardRadius: corners.cardRadius,
+                            compact: compact,
                             onTap: () => widget.onOpenRecipe(recipe),
                             onToggleFavorite: () => store.toggleFavorite(recipe.id),
                           );
@@ -865,27 +956,31 @@ class _CookbookTabState extends State<_CookbookTab> {
 class _FeaturedHeirloomBanner extends StatelessWidget {
   const _FeaturedHeirloomBanner({
     required this.recipe,
+    required this.cardRadius,
     required this.onTap,
     required this.onFavorite,
   });
 
   final Recipe recipe;
+  final double cardRadius;
   final VoidCallback onTap;
   final VoidCallback onFavorite;
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final wide = MediaQuery.sizeOf(context).width >= 680;
+    final radius = cardRadius + 4;
     return Material(
-      color: HearthColors.cardCream,
-      borderRadius: BorderRadius.circular(22),
+      color: cs.surfaceContainerLowest,
+      borderRadius: BorderRadius.circular(radius),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: HearthColors.divider),
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: cs.outline),
             boxShadow: HearthTheme.softShadow,
           ),
           clipBehavior: Clip.antiAlias,
@@ -922,15 +1017,15 @@ class _FeaturedHeirloomBanner extends StatelessWidget {
                             left: 12,
                             child: TagPill(
                               label: 'FEATURED HEIRLOOM',
-                              background: HearthColors.cardCream.withValues(alpha: 0.94),
-                              foreground: HearthColors.terracottaDark,
+                              background: cs.surfaceContainerLowest.withValues(alpha: 0.94),
+                              foreground: cs.primary,
                             ),
                           ),
                           Positioned(
                             top: 10,
                             right: 10,
                             child: Material(
-                              color: HearthColors.cardCream.withValues(alpha: 0.92),
+                              color: cs.surfaceContainerLowest.withValues(alpha: 0.92),
                               shape: const CircleBorder(),
                               child: IconButton(
                                 visualDensity: VisualDensity.compact,
@@ -939,7 +1034,7 @@ class _FeaturedHeirloomBanner extends StatelessWidget {
                                   recipe.isFavorite
                                       ? Icons.favorite_rounded
                                       : Icons.favorite_border_rounded,
-                                  color: HearthColors.terracotta,
+                                  color: cs.primary,
                                   size: 20,
                                 ),
                               ),
@@ -960,6 +1055,7 @@ class _FeaturedHeirloomBanner extends StatelessWidget {
   }
 
   Widget _bannerCopy(BuildContext context, {bool hideKicker = false}) {
+    final cs = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.center,
@@ -967,8 +1063,8 @@ class _FeaturedHeirloomBanner extends StatelessWidget {
         if (!hideKicker) ...[
           TagPill(
             label: 'FEATURED HEIRLOOM',
-            background: HearthColors.terracottaTint,
-            foreground: HearthColors.terracottaDark,
+            background: cs.primaryContainer,
+            foreground: cs.onPrimaryContainer,
             compact: true,
           ),
           const SizedBox(height: 10),
@@ -983,7 +1079,7 @@ class _FeaturedHeirloomBanner extends StatelessWidget {
             '"${recipe.story}"',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: HearthTheme.storyStyle(fontSize: 13.5, color: HearthColors.walnut),
+            style: HearthTheme.storyStyle(fontSize: 13.5, color: cs.onSurfaceVariant),
           ),
         const SizedBox(height: 12),
         Row(
@@ -998,7 +1094,7 @@ class _FeaturedHeirloomBanner extends StatelessWidget {
                 style: Theme.of(context).textTheme.labelMedium,
               ),
             ),
-            const Icon(Icons.schedule_rounded, size: 14, color: HearthColors.taupe),
+            Icon(Icons.schedule_rounded, size: 14, color: cs.onSurfaceVariant),
             const SizedBox(width: 4),
             Text(
               formatMinutes(recipe.totalMinutes),
@@ -1014,26 +1110,31 @@ class _FeaturedHeirloomBanner extends StatelessWidget {
 class _RecipeCardTile extends StatelessWidget {
   const _RecipeCardTile({
     required this.recipe,
+    required this.cardRadius,
+    this.compact = false,
     required this.onTap,
     required this.onToggleFavorite,
   });
 
   final Recipe recipe;
+  final double cardRadius;
+  final bool compact;
   final VoidCallback onTap;
   final VoidCallback onToggleFavorite;
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Material(
-      color: HearthColors.cardCream,
-      borderRadius: BorderRadius.circular(18),
+      color: cs.surfaceContainerLowest,
+      borderRadius: BorderRadius.circular(cardRadius),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: HearthColors.divider),
+            borderRadius: BorderRadius.circular(cardRadius),
+            border: Border.all(color: cs.outline),
             boxShadow: HearthTheme.softShadow,
           ),
           clipBehavior: Clip.antiAlias,
@@ -1041,40 +1142,38 @@ class _RecipeCardTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                flex: 6,
+                flex: compact ? 5 : 6,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
                     RecipePhoto(imageAsset: recipe.imageAsset, title: recipe.title),
                     Positioned(
-                      top: 10,
-                      left: 10,
+                      top: compact ? 8 : 10,
+                      left: compact ? 8 : 10,
                       child: TagPill(
                         label: recipe.category,
-                        background: HearthColors.cardCream.withValues(alpha: 0.92),
-                        foreground: HearthColors.espresso,
+                        background: cs.surfaceContainerLowest.withValues(alpha: 0.92),
+                        foreground: cs.onSurface,
                         compact: true,
                       ),
                     ),
                     Positioned(
-                      top: 8,
-                      right: 8,
+                      top: compact ? 6 : 8,
+                      right: compact ? 6 : 8,
                       child: Material(
-                        color: HearthColors.cardCream.withValues(alpha: 0.92),
+                        color: cs.surfaceContainerLowest.withValues(alpha: 0.92),
                         shape: const CircleBorder(),
                         child: InkWell(
                           customBorder: const CircleBorder(),
                           onTap: onToggleFavorite,
                           child: Padding(
-                            padding: const EdgeInsets.all(7),
+                            padding: EdgeInsets.all(compact ? 5 : 7),
                             child: Icon(
                               recipe.isFavorite
                                   ? Icons.favorite_rounded
                                   : Icons.favorite_border_rounded,
-                              size: 18,
-                              color: recipe.isFavorite
-                                  ? HearthColors.terracotta
-                                  : HearthColors.walnut,
+                              size: compact ? 16 : 18,
+                              color: recipe.isFavorite ? cs.primary : cs.onSurfaceVariant,
                             ),
                           ),
                         ),
@@ -1086,7 +1185,12 @@ class _RecipeCardTile extends StatelessWidget {
               Expanded(
                 flex: 5,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  padding: EdgeInsets.fromLTRB(
+                    compact ? 10 : 14,
+                    compact ? 9 : 12,
+                    compact ? 10 : 14,
+                    compact ? 9 : 12,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1094,31 +1198,33 @@ class _RecipeCardTile extends StatelessWidget {
                         recipe.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 17.5),
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                              fontSize: compact ? 15 : 17.5,
+                            ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 3),
                       Text(
                         recipe.attributionLine,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: HearthColors.terracottaDark,
+                              color: cs.primary,
                               fontWeight: FontWeight.w600,
+                              fontSize: compact ? 11 : 12,
                             ),
                       ),
                       const Spacer(),
                       Row(
                         children: [
-                          const Icon(Icons.schedule_rounded, size: 14, color: HearthColors.taupe),
+                          Icon(Icons.schedule_rounded, size: 13, color: cs.onSurfaceVariant),
                           const SizedBox(width: 4),
                           Text(
                             formatMinutes(recipe.totalMinutes),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
-                          const SizedBox(width: 10),
-                          if (recipe.comments.isNotEmpty) ...[
-                            const Icon(Icons.star_rounded,
-                                size: 15, color: HearthColors.antiqueGold),
+                          if (!compact && recipe.comments.isNotEmpty) ...[
+                            const SizedBox(width: 10),
+                            Icon(Icons.star_rounded, size: 15, color: cs.tertiary),
                             const SizedBox(width: 2),
                             Text(
                               recipe.averageRating.toStringAsFixed(1),
@@ -1128,17 +1234,108 @@ class _RecipeCardTile extends StatelessWidget {
                             ),
                           ],
                           const Spacer(),
-                          if (recipe.dietaryTags.isNotEmpty)
+                          if (!compact && recipe.dietaryTags.isNotEmpty)
                             TagPill(
                               label: recipe.dietaryTags.first,
-                              background: HearthColors.sageTint,
-                              foreground: const Color(0xFF334232),
+                              background: cs.secondaryContainer,
+                              foreground: cs.onSecondaryContainer,
                               compact: true,
                             ),
                         ],
                       ),
                     ],
                   ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RecipeListTile extends StatelessWidget {
+  const _RecipeListTile({
+    required this.recipe,
+    required this.cardRadius,
+    required this.onTap,
+    required this.onToggleFavorite,
+  });
+
+  final Recipe recipe;
+  final double cardRadius;
+  final VoidCallback onTap;
+  final VoidCallback onToggleFavorite;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surfaceContainerLowest,
+      borderRadius: BorderRadius.circular(cardRadius),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(cardRadius),
+            border: Border.all(color: cs.outline),
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 72,
+                height: 72,
+                child: RecipePhoto(
+                  imageAsset: recipe.imageAsset,
+                  title: recipe.title,
+                  borderRadius: BorderRadius.circular((cardRadius - 4).clamp(6, 20)),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      recipe.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 16.5),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      recipe.attributionLine,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: cs.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        TagPill(label: recipe.category, compact: true),
+                        const SizedBox(width: 8),
+                        Icon(Icons.schedule_rounded, size: 13, color: cs.onSurfaceVariant),
+                        const SizedBox(width: 3),
+                        Text(
+                          formatMinutes(recipe.totalMinutes),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: onToggleFavorite,
+                icon: Icon(
+                  recipe.isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  color: recipe.isFavorite ? cs.primary : cs.onSurfaceVariant,
                 ),
               ),
             ],
@@ -1259,6 +1456,7 @@ class _MealPlannerTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return SafeArea(
       child: ContentFrame(
         maxWidth: 860,
@@ -1268,7 +1466,7 @@ class _MealPlannerTab extends StatelessWidget {
             Text(
               'SHARED TABLE',
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: HearthColors.terracotta,
+                    color: cs.primary,
                     letterSpacing: 1.6,
                   ),
             ),
@@ -1322,17 +1520,19 @@ class _MealPlannerTab extends StatelessWidget {
   }
 
   Widget _buildDayCard(BuildContext context, int dayIndex) {
+    final cs = Theme.of(context).colorScheme;
+    final cardRadius = store.themeConfig.corners.cardRadius;
     final entries = store.entriesForDay(dayIndex);
     final isSunday = dayIndex == 6;
 
     return Container(
       decoration: BoxDecoration(
-        color: isSunday ? HearthColors.goldTint.withValues(alpha: 0.45) : HearthColors.cardCream,
-        borderRadius: BorderRadius.circular(18),
+        color: isSunday
+            ? cs.tertiary.withValues(alpha: cs.brightness == Brightness.dark ? 0.14 : 0.11)
+            : cs.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(cardRadius),
         border: Border.all(
-          color: isSunday
-              ? HearthColors.antiqueGold.withValues(alpha: 0.45)
-              : HearthColors.divider,
+          color: isSunday ? cs.tertiary.withValues(alpha: 0.45) : cs.outline,
         ),
       ),
       padding: const EdgeInsets.all(14),
@@ -1343,14 +1543,14 @@ class _MealPlannerTab extends StatelessWidget {
             children: [
               Text(
                 kWeekDayFullNames[dayIndex],
-                style: HearthTheme.serifDisplay(fontSize: 19),
+                style: Theme.of(context).textTheme.titleLarge,
               ),
               if (isSunday) ...[
                 const SizedBox(width: 8),
-                const TagPill(
+                TagPill(
                   label: 'Family Dinner',
-                  background: HearthColors.goldTint,
-                  foreground: Color(0xFF815C1C),
+                  background: cs.tertiary.withValues(alpha: 0.2),
+                  foreground: cs.brightness == Brightness.dark ? cs.onSurface : const Color(0xFF6B4B13),
                   compact: true,
                 ),
               ],
@@ -1381,6 +1581,7 @@ class _MealPlannerTab extends StatelessWidget {
   }
 
   Widget _buildEntryRow(BuildContext context, MealPlanEntry entry) {
+    final cs = Theme.of(context).colorScheme;
     final recipe = store.findById(entry.recipeId);
     if (recipe == null) return const SizedBox.shrink();
 
@@ -1390,9 +1591,9 @@ class _MealPlannerTab extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: HearthColors.cardCream,
+          color: cs.surfaceContainerLowest,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: HearthColors.divider),
+          border: Border.all(color: cs.outline),
         ),
         child: Row(
           children: [
@@ -1412,11 +1613,11 @@ class _MealPlannerTab extends StatelessWidget {
                 children: [
                   Text(
                     entry.slot.toUpperCase(),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 1.2,
-                      color: HearthColors.terracotta,
+                      color: cs.primary,
                     ),
                   ),
                   Text(
@@ -1435,7 +1636,7 @@ class _MealPlannerTab extends StatelessWidget {
             IconButton(
               tooltip: 'Remove',
               onPressed: () => store.removeMealPlanEntry(entry.id),
-              icon: const Icon(Icons.close_rounded, size: 18, color: HearthColors.taupe),
+              icon: Icon(Icons.close_rounded, size: 18, color: cs.onSurfaceVariant),
             ),
           ],
         ),
@@ -1489,7 +1690,9 @@ class _GroceryListTabState extends State<_GroceryListTab> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final store = widget.store;
+    final cardRadius = store.themeConfig.corners.cardRadius;
     final items = store.groceries;
     final checkedCount = items.where((g) => g.checked).length;
     final progress = items.isEmpty ? 0.0 : checkedCount / items.length;
@@ -1510,7 +1713,7 @@ class _GroceryListTabState extends State<_GroceryListTab> {
                       Text(
                         'MARKET RUN',
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              color: HearthColors.terracotta,
+                              color: cs.primary,
                               letterSpacing: 1.6,
                             ),
                       ),
@@ -1533,9 +1736,9 @@ class _GroceryListTabState extends State<_GroceryListTab> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: HearthColors.cardCream,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: HearthColors.divider),
+                  color: cs.surfaceContainerLowest,
+                  borderRadius: BorderRadius.circular(cardRadius),
+                  border: Border.all(color: cs.outline),
                 ),
                 child: Column(
                   children: [
@@ -1563,8 +1766,8 @@ class _GroceryListTabState extends State<_GroceryListTab> {
                       child: LinearProgressIndicator(
                         value: progress,
                         minHeight: 6,
-                        backgroundColor: HearthColors.warmSand,
-                        valueColor: const AlwaysStoppedAnimation(HearthColors.sage),
+                        backgroundColor: cs.surfaceContainerHigh,
+                        valueColor: AlwaysStoppedAnimation(cs.secondary),
                       ),
                     ),
                   ],
@@ -1577,9 +1780,9 @@ class _GroceryListTabState extends State<_GroceryListTab> {
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: HearthColors.parchment.withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: HearthColors.divider),
+                color: cs.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(cardRadius),
+                border: Border.all(color: cs.outline),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1613,10 +1816,10 @@ class _GroceryListTabState extends State<_GroceryListTab> {
                     children: kGroceryAisles.map((aisle) {
                       final selected = _selectedAisle == aisle;
                       return Material(
-                        color: selected ? HearthColors.terracotta : HearthColors.cardCream,
+                        color: selected ? cs.primary : cs.surfaceContainerLowest,
                         shape: StadiumBorder(
                           side: BorderSide(
-                            color: selected ? HearthColors.terracotta : HearthColors.divider,
+                            color: selected ? cs.primary : cs.outline,
                           ),
                         ),
                         clipBehavior: Clip.antiAlias,
@@ -1629,7 +1832,7 @@ class _GroceryListTabState extends State<_GroceryListTab> {
                               style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
-                                color: selected ? Colors.white : HearthColors.walnut,
+                                color: selected ? Colors.white : cs.onSurfaceVariant,
                               ),
                             ),
                           ),
@@ -1647,8 +1850,7 @@ class _GroceryListTabState extends State<_GroceryListTab> {
                 padding: const EdgeInsets.symmetric(vertical: 40),
                 child: Column(
                   children: [
-                    const Icon(Icons.shopping_basket_outlined,
-                        size: 48, color: HearthColors.taupe),
+                    Icon(Icons.shopping_basket_outlined, size: 48, color: cs.onSurfaceVariant),
                     const SizedBox(height: 10),
                     Text(
                       'Your grocery basket is empty.',
@@ -1671,17 +1873,17 @@ class _GroceryListTabState extends State<_GroceryListTab> {
                     child: Text(
                       aisle.toUpperCase(),
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: HearthColors.terracottaDark,
+                            color: cs.primary,
                             letterSpacing: 1.4,
                           ),
                     ),
                   ),
                   Material(
-                    color: HearthColors.cardCream,
+                    color: cs.surfaceContainerLowest,
                     clipBehavior: Clip.antiAlias,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: const BorderSide(color: HearthColors.divider),
+                      borderRadius: BorderRadius.circular(cardRadius),
+                      side: BorderSide(color: cs.outline),
                     ),
                     child: Column(
                       children: [
@@ -1693,15 +1895,15 @@ class _GroceryListTabState extends State<_GroceryListTab> {
                           if (entry.key > 0) const Divider(height: 1, indent: 50),
                           CheckboxListTile(
                             value: entry.value.checked,
-                            activeColor: HearthColors.sage,
+                            activeColor: cs.secondary,
                             onChanged: (_) => store.toggleGroceryItem(entry.value.id),
                             title: Text(
                               entry.value.displayText,
                               style: TextStyle(
                                 fontSize: 15,
                                 color: entry.value.checked
-                                    ? HearthColors.taupe
-                                    : HearthColors.espresso,
+                                    ? cs.onSurfaceVariant.withValues(alpha: 0.65)
+                                    : cs.onSurface,
                                 decoration: entry.value.checked
                                     ? TextDecoration.lineThrough
                                     : null,
@@ -1717,8 +1919,8 @@ class _GroceryListTabState extends State<_GroceryListTab> {
                                 : null,
                             secondary: IconButton(
                               onPressed: () => store.removeGroceryItem(entry.value.id),
-                              icon: const Icon(Icons.close_rounded,
-                                  size: 17, color: HearthColors.taupe),
+                              icon: Icon(Icons.close_rounded,
+                                  size: 17, color: cs.onSurfaceVariant),
                             ),
                           ),
                         ],
@@ -1742,16 +1944,14 @@ class _FamilyHubTab extends StatelessWidget {
   const _FamilyHubTab({
     required this.store,
     required this.currentUser,
-    required this.onSignOut,
-    this.onDeleteAccount,
+    required this.onOpenSettings,
     required this.onOpenRecipe,
     required this.onOpenCookbook,
   });
 
   final CookbookStore store;
   final UserAccount currentUser;
-  final Future<void> Function() onSignOut;
-  final Future<String?> Function()? onDeleteAccount;
+  final VoidCallback onOpenSettings;
   final ValueChanged<Recipe> onOpenRecipe;
   final ValueChanged<String> onOpenCookbook;
 
@@ -1841,9 +2041,12 @@ class _FamilyHubTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final cardRadius = store.themeConfig.corners.cardRadius;
     final byContributor = store.recipesByContributor;
     final totalNotes = store.allRecipes.fold<int>(0, (acc, r) => acc + r.comments.length);
     final totalTwists = store.allRecipes.fold<int>(0, (acc, r) => acc + r.variations.length);
+    final sharedBookCount = store.cookbooks.where((c) => c.memberIds.length > 1).length;
 
     return SafeArea(
       child: ContentFrame(
@@ -1851,115 +2054,108 @@ class _FamilyHubTab extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 48),
           children: [
-            Text(
-              'HEIRLOOM ARCHIVE',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: HearthColors.terracotta,
-                    letterSpacing: 1.6,
-                  ),
-            ),
-            const SizedBox(height: 4),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Text(store.familyName, style: Theme.of(context).textTheme.displayMedium),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'FAMILY CIRCLE',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: cs.primary,
+                              letterSpacing: 1.6,
+                            ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              store.familyName,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.displayMedium,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Rename Kitchen',
+                            onPressed: () => _showRenameDialog(context),
+                            icon: Icon(
+                              Icons.edit_outlined,
+                              size: 20,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-                IconButton(
-                  tooltip: 'Rename Kitchen',
-                  onPressed: () => _showRenameDialog(context),
-                  icon: const Icon(Icons.edit_outlined, color: HearthColors.walnut),
+                IconButton.filledTonal(
+                  style: IconButton.styleFrom(
+                    backgroundColor: cs.surfaceContainerLow,
+                  ),
+                  tooltip: 'Settings & Style',
+                  onPressed: onOpenSettings,
+                  icon: Icon(Icons.settings_outlined, color: cs.onSurfaceVariant),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-
-            // Signed-in account card
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: HearthColors.cardCream,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: HearthColors.divider),
-              ),
-              child: Row(
-                children: [
-                  ContributorAvatar(name: currentUser.displayName, radius: 22),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                currentUser.displayName,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            TagPill(
-                              label: currentUser.provider.label,
-                              compact: true,
-                              background: HearthColors.parchment,
-                              foreground: HearthColors.walnut,
-                            ),
-                          ],
-                        ),
-                        Text(
-                          currentUser.email,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: onSignOut,
-                    icon: const Icon(Icons.logout_rounded, size: 16),
-                    label: const Text('Sign Out'),
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    ),
-                  ),
-                ],
-              ),
+            const SizedBox(height: 6),
+            Text(
+              'Share cookbooks with invite codes, save links from anywhere, and keep every cook\'s dishes together.',
+              style: Theme.of(context).textTheme.bodyMedium,
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
 
             // Summary counters
             Row(
               children: [
-                _metricCard('${store.cookbooks.length}', 'Cookbooks'),
+                _metricCard(context, '${store.cookbooks.length}', 'Cookbooks', cardRadius),
                 const SizedBox(width: 10),
-                _metricCard('${store.allRecipes.length}', 'Recipes'),
+                _metricCard(context, '${store.allRecipes.length}', 'Recipes', cardRadius),
                 const SizedBox(width: 10),
-                _metricCard('${totalNotes + totalTwists}', 'Notes & Twists'),
+                _metricCard(
+                  context,
+                  '${sharedBookCount > 0 ? byContributor.length : totalNotes + totalTwists}',
+                  sharedBookCount > 0 ? 'Family Cooks' : 'Notes & Twists',
+                  cardRadius,
+                ),
               ],
             ),
             const SizedBox(height: 22),
+
+            // Quick Family Actions
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () => showCookbookEditorDialog(context, store),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('New Cookbook'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => showJoinByInviteDialog(context, store),
+                    icon: const Icon(Icons.key_rounded, size: 17),
+                    label: const Text('Join with Code'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
 
             // My Cookbooks Shelf Manager
             SectionHeader(
               title: 'My Cookbooks',
               subtitle: 'Private unless you share a cookbook invite code',
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextButton.icon(
-                    onPressed: () => showJoinByInviteDialog(context, store),
-                    icon: const Icon(Icons.key_rounded, size: 16),
-                    label: const Text('Join'),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => showCookbookEditorDialog(context, store),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('New'),
-                  ),
-                ],
+              trailing: TextButton.icon(
+                onPressed: () => showSaveRecipeLinkSheet(context, store),
+                icon: const Icon(Icons.bookmark_add_outlined, size: 17),
+                label: const Text('Save Link'),
               ),
             ),
             const SizedBox(height: 10),
@@ -1967,9 +2163,9 @@ class _FamilyHubTab extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: HearthColors.parchment.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: HearthColors.divider),
+                  color: cs.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(cardRadius),
+                  border: Border.all(color: cs.outline),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1980,7 +2176,7 @@ class _FamilyHubTab extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Create your own family cookbook or tap Join to enter a shared invite code.',
+                      'Create your own family cookbook or tap Join with Code to open a shared book.',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
@@ -1991,11 +2187,11 @@ class _FamilyHubTab extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Material(
-                    color: HearthColors.cardCream,
+                    color: cs.surfaceContainerLowest,
                     clipBehavior: Clip.antiAlias,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      side: const BorderSide(color: HearthColors.divider),
+                      borderRadius: BorderRadius.circular(cardRadius),
+                      side: BorderSide(color: cs.outline),
                     ),
                     child: InkWell(
                       onTap: () => onOpenCookbook(book.id),
@@ -2004,17 +2200,19 @@ class _FamilyHubTab extends StatelessWidget {
                         child: Row(
                           children: [
                             Container(
-                              width: 44,
-                              height: 44,
+                              width: 46,
+                              height: 46,
                               decoration: BoxDecoration(
                                 color: Color(book.accentColorValue),
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(
+                                  (cardRadius - 4).clamp(6, 16),
+                                ),
                               ),
                               alignment: Alignment.center,
                               child: Text(
                                 book.name.isNotEmpty ? book.name[0].toUpperCase() : 'K',
                                 style: HearthTheme.serifDisplay(
-                                  fontSize: 21,
+                                  fontSize: 22,
                                   color: Colors.white,
                                 ),
                               ),
@@ -2024,10 +2222,27 @@ class _FamilyHubTab extends StatelessWidget {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    book.name,
-                                    style: Theme.of(context).textTheme.titleMedium,
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          book.name,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context).textTheme.titleMedium,
+                                        ),
+                                      ),
+                                      if (book.memberIds.length > 1) ...[
+                                        const SizedBox(width: 6),
+                                        TagPill(
+                                          label: '${book.memberIds.length} members',
+                                          compact: true,
+                                          background: cs.secondaryContainer,
+                                          foreground: cs.onSecondaryContainer,
+                                        ),
+                                      ],
+                                    ],
                                   ),
+                                  const SizedBox(height: 2),
                                   Text(
                                     '${store.recipeCountForCookbook(book.id)} recipe${store.recipeCountForCookbook(book.id) == 1 ? '' : 's'} • Code: ${book.inviteCode}',
                                     maxLines: 1,
@@ -2039,14 +2254,13 @@ class _FamilyHubTab extends StatelessWidget {
                             ),
                             IconButton(
                               tooltip: 'Invite Family',
-                              icon: const Icon(Icons.key_rounded,
-                                  size: 19, color: HearthColors.terracotta),
+                              icon: Icon(Icons.ios_share_rounded, size: 19, color: cs.primary),
                               onPressed: () => showInviteCodeSheet(context, store, book),
                             ),
                             PopupMenuButton<String>(
                               tooltip: 'Cookbook options',
-                              icon: const Icon(Icons.more_vert_rounded,
-                                  size: 20, color: HearthColors.taupe),
+                              icon: Icon(Icons.more_vert_rounded,
+                                  size: 20, color: cs.onSurfaceVariant),
                               onSelected: (action) async {
                                 if (action == 'open') {
                                   onOpenCookbook(book.id);
@@ -2146,41 +2360,38 @@ class _FamilyHubTab extends StatelessWidget {
                     ),
                   ),
                 ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
 
-            // Share & Backup Card
-            SectionHeader(
-              title: 'Share & Back Up',
-              subtitle: 'Import or export your cookbooks as portable links or JSON',
+            // Share & Collect Recipes Card
+            const SectionHeader(
+              title: 'Collect & Share',
+              subtitle: 'Drop links from social media or import recipes from family',
             ),
             const SizedBox(height: 12),
             Material(
-              color: HearthColors.cardCream,
+              color: cs.surfaceContainerLowest,
               clipBehavior: Clip.antiAlias,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: const BorderSide(color: HearthColors.divider),
+                borderRadius: BorderRadius.circular(cardRadius),
+                side: BorderSide(color: cs.outline),
               ),
               child: Column(
                 children: [
                   ListTile(
                     leading: CircleAvatar(
-                      backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                      child: Icon(
-                        Icons.bookmark_add_outlined,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
+                      backgroundColor: cs.primaryContainer,
+                      child: Icon(Icons.bookmark_add_outlined, color: cs.primary),
                     ),
                     title: const Text('Save Recipe Link (TikTok / FB / Web)'),
-                    subtitle: const Text('Drop any food link straight into Have To Try It'),
+                    subtitle: const Text('Save any food video or blog straight to Have To Try It'),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => showSaveRecipeLinkSheet(context, store),
                   ),
                   const Divider(height: 1, indent: 68),
                   ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: HearthColors.goldTint,
-                      child: Icon(Icons.key_rounded, color: HearthColors.antiqueGold),
+                    leading: CircleAvatar(
+                      backgroundColor: cs.secondaryContainer,
+                      child: Icon(Icons.key_rounded, color: cs.secondary),
                     ),
                     title: const Text('Join Shared Cookbook with Code'),
                     subtitle: const Text('Enter a KIN-XXXX-XXXX invite code from family'),
@@ -2189,194 +2400,15 @@ class _FamilyHubTab extends StatelessWidget {
                   ),
                   const Divider(height: 1, indent: 68),
                   ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: HearthColors.terracottaTint,
-                      child: Icon(Icons.download_rounded, color: HearthColors.terracotta),
+                    leading: CircleAvatar(
+                      backgroundColor: cs.surfaceContainerHigh,
+                      child: Icon(Icons.download_rounded, color: cs.tertiary),
                     ),
                     title: const Text('Import Recipe Link or JSON'),
-                    subtitle: const Text('Paste a link from a family member or a cookbook backup'),
+                    subtitle: const Text('Paste a Kin share link or cookbook backup'),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => _showImportDialog(context),
                   ),
-                  const Divider(height: 1, indent: 68),
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: HearthColors.sageTint,
-                      child: Icon(Icons.upload_file_rounded, color: HearthColors.sage),
-                    ),
-                    title: const Text('Export All My Cookbooks (JSON)'),
-                    subtitle: const Text('Copy all recipes, stories, notes & twists to save or share'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () async {
-                      final json = store.exportCookbookJson();
-                      await Clipboard.setData(ClipboardData(text: json));
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Exported ${store.allRecipes.length} recipes as JSON to clipboard!',
-                            ),
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ),
-
-            const EditorialDivider(verticalPadding: 24),
-
-            // Personal Theme Colors Picker
-            const SectionHeader(
-              title: 'App Colors',
-              subtitle: 'Personalize Kin with your favorite palette',
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: HearthColors.cardCream,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: HearthColors.divider),
-              ),
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: KinPalettes.all.map((palette) {
-                  final selected = store.themePaletteId == palette.id;
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => store.setThemePalette(palette.id),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: selected ? palette.primaryTint : HearthColors.linen,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: selected ? palette.primary : HearthColors.divider,
-                          width: selected ? 1.8 : 1,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 24,
-                            height: 24,
-                            decoration: BoxDecoration(
-                              color: palette.primary,
-                              shape: BoxShape.circle,
-                            ),
-                            child: selected
-                                ? const Icon(Icons.check_rounded, size: 15, color: Colors.white)
-                                : null,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            palette.name,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                              color: selected ? palette.primaryDark : HearthColors.espresso,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            // Privacy & Account Card (App Store Guideline 5.1.1(v))
-            const SectionHeader(
-              title: 'Privacy & Account',
-              subtitle: 'Your cookbooks stay private unless you share an invite code',
-            ),
-            const SizedBox(height: 12),
-            Material(
-              color: HearthColors.cardCream,
-              clipBehavior: Clip.antiAlias,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: const BorderSide(color: HearthColors.divider),
-              ),
-              child: Column(
-                children: [
-                  ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                      child: Icon(
-                        Icons.verified_user_outlined,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                    title: const Text('Privacy Policy'),
-                    subtitle: const Text('asialeann20.github.io/hearth/privacy.html'),
-                    trailing: const Icon(Icons.copy_rounded, size: 18),
-                    onTap: () async {
-                      await Clipboard.setData(
-                        const ClipboardData(text: 'https://asialeann20.github.io/hearth/privacy.html'),
-                      );
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Privacy Policy link copied!')),
-                        );
-                      }
-                    },
-                  ),
-                  if (onDeleteAccount != null) ...[
-                    const Divider(height: 1, indent: 68),
-                    ListTile(
-                      leading: const CircleAvatar(
-                        backgroundColor: Color(0xFFF9E5E2),
-                        child: Icon(Icons.delete_forever_outlined, color: HearthColors.errorRed),
-                      ),
-                      title: const Text(
-                        'Delete Account',
-                        style: TextStyle(
-                          color: HearthColors.errorRed,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      subtitle: const Text('Permanently remove your Kin login'),
-                      onTap: () async {
-                        final confirm = await showDialog<bool>(
-                          context: context,
-                          builder: (ctx) => AlertDialog(
-                            title: const Text('Delete Your Account?'),
-                            content: const Text(
-                              'This permanently deletes your Kin sign-in account. Any recipes you want to keep should be exported as JSON first.',
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(ctx, false),
-                                child: const Text('Cancel'),
-                              ),
-                              FilledButton(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: HearthColors.errorRed,
-                                ),
-                                onPressed: () => Navigator.pop(ctx, true),
-                                child: const Text('Delete Account'),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (confirm == true && context.mounted) {
-                          final err = await onDeleteAccount!();
-                          if (err != null && context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(err)),
-                            );
-                          }
-                        }
-                      },
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -2384,89 +2416,113 @@ class _FamilyHubTab extends StatelessWidget {
             const EditorialDivider(verticalPadding: 24),
 
             // Contributors directory
-            SectionHeader(
+            const SectionHeader(
               title: 'Family Cooks',
               subtitle: 'Every recipe preserved with the person who shared it',
             ),
             const SizedBox(height: 12),
-            for (final entry in byContributor.entries)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: HearthColors.cardCream,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: HearthColors.divider),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          ContributorAvatar(name: entry.key, radius: 20),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(entry.key, style: Theme.of(context).textTheme.titleMedium),
-                                Text(
-                                  '${entry.value.length} recipe${entry.value.length == 1 ? '' : 's'} shared',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
+            if (byContributor.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(cardRadius),
+                  border: Border.all(color: cs.outline),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      backgroundColor: cs.primaryContainer,
+                      child: Icon(Icons.groups_2_outlined, color: cs.primary),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Once recipes are added to your cookbooks, every family cook and their dishes will appear here.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              for (final entry in byContributor.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerLowest,
+                      borderRadius: BorderRadius.circular(cardRadius),
+                      border: Border.all(color: cs.outline),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            ContributorAvatar(name: entry.key, radius: 20),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(entry.key, style: Theme.of(context).textTheme.titleMedium),
+                                  Text(
+                                    '${entry.value.length} recipe${entry.value.length == 1 ? '' : 's'} shared',
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: entry.value.map((r) {
-                          return ActionChip(
-                            label: Text(r.title),
-                            onPressed: () => onOpenRecipe(r),
-                          );
-                        }).toList(),
-                      ),
-                    ],
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: entry.value.map((r) {
+                            return ActionChip(
+                              label: Text(r.title),
+                              onPressed: () => onOpenRecipe(r),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
           ],
         ),
       ),
     );
   }
 
-  Widget _metricCard(String value, String label) {
+  Widget _metricCard(BuildContext context, String value, String label, double cardRadius) {
+    final cs = Theme.of(context).colorScheme;
     return Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 16),
         decoration: BoxDecoration(
-          color: HearthColors.cardCream,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: HearthColors.divider),
+          color: cs.surfaceContainerLowest,
+          borderRadius: BorderRadius.circular(cardRadius),
+          border: Border.all(color: cs.outline),
         ),
         child: Column(
           children: [
             Text(
               value,
-              style: HearthTheme.serifDisplay(
-                fontSize: 26,
-                color: HearthColors.terracotta,
-              ),
+              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    fontSize: 26,
+                    color: cs.primary,
+                  ),
             ),
             const SizedBox(height: 2),
             Text(
               label,
-              style: const TextStyle(
-                fontSize: 12,
-                color: HearthColors.walnut,
-                fontWeight: FontWeight.w500,
-              ),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
             ),
           ],
         ),
@@ -2492,10 +2548,11 @@ class _CookbookShelfPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Material(
-      color: selected ? color : HearthColors.cardCream,
+      color: selected ? color : cs.surfaceContainerLowest,
       shape: StadiumBorder(
-        side: BorderSide(color: selected ? color : HearthColors.divider),
+        side: BorderSide(color: selected ? color : cs.outline),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -2518,7 +2575,7 @@ class _CookbookShelfPill extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: selected ? Colors.white : HearthColors.espresso,
+                  color: selected ? Colors.white : cs.onSurface,
                 ),
               ),
             ],

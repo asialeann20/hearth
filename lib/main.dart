@@ -226,16 +226,18 @@ class _HearthAppState extends State<HearthApp> {
     return ListenableBuilder(
       listenable: Listenable.merge([_authService, _store]),
       builder: (context, _) {
-        final palette = KinPalettes.byId(_store.themePaletteId);
+        final cfg = _store.themeConfig;
+        final palette = cfg.palette;
+        final paper = cfg.paper;
         return MaterialApp(
           title: 'Kin — Family Recipes',
           debugShowCheckedModeBanner: false,
-          theme: HearthTheme.build(palette),
+          theme: HearthTheme.build(palette, paper, cfg.font, cfg.corners),
           scaffoldMessengerKey: _messengerKey,
           home: Builder(
             builder: (context) {
               if (!_authService.isLoaded) {
-                return _SplashView(palette: palette);
+                return _SplashView(palette: palette, paper: paper);
               }
 
               final user = _authService.currentUser;
@@ -248,7 +250,7 @@ class _HearthAppState extends State<HearthApp> {
               }
 
               if (!_store.isLoaded || _store.currentUserId != user.id) {
-                return _SplashView(palette: palette);
+                return _SplashView(palette: palette, paper: paper);
               }
 
               return HomeShell(
@@ -266,14 +268,15 @@ class _HearthAppState extends State<HearthApp> {
 }
 
 class _SplashView extends StatelessWidget {
-  const _SplashView({required this.palette});
+  const _SplashView({required this.palette, required this.paper});
 
   final KinColorPalette palette;
+  final KinPaperStyle paper;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: HearthColors.linen,
+      backgroundColor: paper.background,
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -295,13 +298,16 @@ class _SplashView extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            Text('Kin', style: HearthTheme.serifDisplay(fontSize: 28)),
+            Text(
+              'Kin',
+              style: HearthTheme.serifDisplay(fontSize: 28, color: paper.textPrimary),
+            ),
             const SizedBox(height: 6),
             Text(
               'Opening your kitchen…',
               style: HearthTheme.storyStyle(
                 fontSize: 14,
-                color: HearthColors.taupe,
+                color: paper.textMuted,
               ),
             ),
           ],

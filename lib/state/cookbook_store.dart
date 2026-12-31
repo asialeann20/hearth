@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/recipe.dart';
+import '../theme/hearth_theme.dart';
 
 enum JoinCookbookStatus { joined, alreadyMember, notFound, empty }
 
@@ -37,10 +38,15 @@ class CookbookStore extends ChangeNotifier {
   static const _groceriesPrefix = 'kin_groceries_v2_';
   static const _familyNamePrefix = 'kin_family_name_v2_';
   static const _themePalettePrefix = 'kin_theme_palette_v1_';
+  static const _customizationPrefix = 'kin_customization_v1_';
 
   String _currentUserId = '';
   String _familyName = 'My Kitchen';
   String _themePaletteId = 'terracotta';
+  String _paperStyleId = 'linen';
+  String _fontStyleId = 'heirloom';
+  String _cornerStyleId = 'rounded';
+  String _cookbookLayout = 'cards';
 
   // Local cache / in-memory store.
   List<Cookbook> _allCookbooks = [];
@@ -69,10 +75,60 @@ class CookbookStore extends ChangeNotifier {
   String get currentUserId => _currentUserId;
   String get familyName => _familyName;
   String get themePaletteId => _themePaletteId;
+  String get paperStyleId => _paperStyleId;
+  String get fontStyleId => _fontStyleId;
+  String get cornerStyleId => _cornerStyleId;
+  String get cookbookLayout => _cookbookLayout;
+
+  KinThemeConfig get themeConfig => KinThemeConfig(
+        paletteId: _themePaletteId,
+        paperId: _paperStyleId,
+        fontId: _fontStyleId,
+        cornerId: _cornerStyleId,
+        layoutMode: _cookbookLayout,
+      );
 
   Future<void> setThemePalette(String paletteId) async {
     if (_themePaletteId == paletteId) return;
     _themePaletteId = paletteId;
+    notifyListeners();
+    await _persistUserPrivate();
+  }
+
+  Future<void> setPaperStyle(String paperId) async {
+    if (_paperStyleId == paperId) return;
+    _paperStyleId = paperId;
+    notifyListeners();
+    await _persistUserPrivate();
+  }
+
+  Future<void> setFontStyle(String fontId) async {
+    if (_fontStyleId == fontId) return;
+    _fontStyleId = fontId;
+    notifyListeners();
+    await _persistUserPrivate();
+  }
+
+  Future<void> setCornerStyle(String cornerId) async {
+    if (_cornerStyleId == cornerId) return;
+    _cornerStyleId = cornerId;
+    notifyListeners();
+    await _persistUserPrivate();
+  }
+
+  Future<void> setCookbookLayout(String layout) async {
+    if (_cookbookLayout == layout) return;
+    _cookbookLayout = layout;
+    notifyListeners();
+    await _persistUserPrivate();
+  }
+
+  Future<void> resetCustomization() async {
+    _themePaletteId = 'terracotta';
+    _paperStyleId = 'linen';
+    _fontStyleId = 'heirloom';
+    _cornerStyleId = 'rounded';
+    _cookbookLayout = 'cards';
     notifyListeners();
     await _persistUserPrivate();
   }
@@ -283,6 +339,11 @@ class CookbookStore extends ChangeNotifier {
     _mealPlan = [];
     _groceries = [];
     _activeCookbookId = kAllCookbooksId;
+    _themePaletteId = 'terracotta';
+    _paperStyleId = 'linen';
+    _fontStyleId = 'heirloom';
+    _cornerStyleId = 'rounded';
+    _cookbookLayout = 'cards';
 
     final fallbackKitchen = (defaultKitchenName?.trim().isNotEmpty ?? false)
         ? "${defaultKitchenName!.trim()}'s Kitchen"
@@ -311,6 +372,10 @@ class CookbookStore extends ChangeNotifier {
         await userRef.set({
           'familyName': fallbackKitchen,
           'themePaletteId': _themePaletteId,
+          'paperStyleId': _paperStyleId,
+          'fontStyleId': _fontStyleId,
+          'cornerStyleId': _cornerStyleId,
+          'cookbookLayout': _cookbookLayout,
           'activeCookbookId': kAllCookbooksId,
           'mealPlan': const [],
           'groceries': const [],
@@ -378,9 +443,15 @@ class CookbookStore extends ChangeNotifier {
     final name = data['familyName']?.toString().trim() ?? '';
     _familyName = name.isNotEmpty ? name : fallbackKitchen;
     final palette = data['themePaletteId']?.toString().trim() ?? '';
-    if (palette.isNotEmpty) {
-      _themePaletteId = palette;
-    }
+    if (palette.isNotEmpty) _themePaletteId = palette;
+    final paper = data['paperStyleId']?.toString().trim() ?? '';
+    if (paper.isNotEmpty) _paperStyleId = paper;
+    final font = data['fontStyleId']?.toString().trim() ?? '';
+    if (font.isNotEmpty) _fontStyleId = font;
+    final corner = data['cornerStyleId']?.toString().trim() ?? '';
+    if (corner.isNotEmpty) _cornerStyleId = corner;
+    final layout = data['cookbookLayout']?.toString().trim() ?? '';
+    if (layout.isNotEmpty) _cookbookLayout = layout;
     final active = data['activeCookbookId']?.toString() ?? kAllCookbooksId;
     _activeCookbookId = active;
     _mealPlan = (data['mealPlan'] as List?)
@@ -424,6 +495,20 @@ class CookbookStore extends ChangeNotifier {
       if (_currentUserId.isNotEmpty) {
         _familyName = prefs.getString('$_familyNamePrefix$_currentUserId') ?? fallbackKitchen;
         _themePaletteId = prefs.getString('$_themePalettePrefix$_currentUserId') ?? 'terracotta';
+        final customJson = prefs.getString('$_customizationPrefix$_currentUserId');
+        if (customJson != null && customJson.isNotEmpty) {
+          final decoded = jsonDecode(customJson);
+          if (decoded is Map<String, dynamic>) {
+            final p = decoded['paperStyleId']?.toString().trim() ?? '';
+            final f = decoded['fontStyleId']?.toString().trim() ?? '';
+            final c = decoded['cornerStyleId']?.toString().trim() ?? '';
+            final l = decoded['cookbookLayout']?.toString().trim() ?? '';
+            if (p.isNotEmpty) _paperStyleId = p;
+            if (f.isNotEmpty) _fontStyleId = f;
+            if (c.isNotEmpty) _cornerStyleId = c;
+            if (l.isNotEmpty) _cookbookLayout = l;
+          }
+        }
         final allowed = _accessibleCookbookIds;
         final storedActive = prefs.getString('$_activeCookbookPrefix$_currentUserId');
         if (storedActive == kAllCookbooksId ||
@@ -484,6 +569,10 @@ class CookbookStore extends ChangeNotifier {
         await _db.collection('users').doc(_currentUserId).set({
           'familyName': _familyName,
           'themePaletteId': _themePaletteId,
+          'paperStyleId': _paperStyleId,
+          'fontStyleId': _fontStyleId,
+          'cornerStyleId': _cornerStyleId,
+          'cookbookLayout': _cookbookLayout,
           'activeCookbookId': _activeCookbookId,
           'mealPlan': _mealPlan.map((m) => m.toJson()).toList(),
           'groceries': _groceries.map((g) => g.toJson()).toList(),
@@ -509,6 +598,15 @@ class CookbookStore extends ChangeNotifier {
     if (_currentUserId.isNotEmpty) {
       await prefs.setString('$_familyNamePrefix$_currentUserId', _familyName);
       await prefs.setString('$_themePalettePrefix$_currentUserId', _themePaletteId);
+      await prefs.setString(
+        '$_customizationPrefix$_currentUserId',
+        jsonEncode({
+          'paperStyleId': _paperStyleId,
+          'fontStyleId': _fontStyleId,
+          'cornerStyleId': _cornerStyleId,
+          'cookbookLayout': _cookbookLayout,
+        }),
+      );
       await prefs.setString('$_activeCookbookPrefix$_currentUserId', _activeCookbookId);
       await prefs.setString(
         '$_mealPlanPrefix$_currentUserId',
