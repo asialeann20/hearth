@@ -550,6 +550,10 @@ class CookbookStore extends ChangeNotifier {
         trimmed.substring(qIdx + 'invite='.length).split('&').first,
       );
     }
+    // Never treat a bare URL (like file:/// on iOS) as a raw invite code.
+    if (trimmed.contains('://') || trimmed.startsWith('file:')) {
+      return '';
+    }
     return normalizeInviteCode(trimmed);
   }
 

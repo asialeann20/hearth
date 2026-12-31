@@ -217,6 +217,8 @@ void main() {
       CookbookStore.extractInviteCode('kinrecipe://invite/KIN-WXYZ-5678'),
       'KIN-WXYZ-5678',
     );
+    expect(CookbookStore.extractInviteCode('file:///'), '');
+    expect(CookbookStore.extractInviteCode('https://asialeann20.github.io/hearth/'), '');
   });
 
   test('CookbookStore persists user theme palette and LocalAuthService supports deleteAccount', () async {

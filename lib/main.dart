@@ -129,8 +129,10 @@ class _HearthAppState extends State<HearthApp> {
   }
 
   Future<void> _bootstrap() async {
-    // Capture web URL fragment / query parameters first.
-    _captureIncomingLink(Uri.base);
+    // Capture web URL fragment / query parameters (skip on native iOS where Uri.base is file:///).
+    if (kIsWeb) {
+      _captureIncomingLink(Uri.base);
+    }
 
     // Also listen for iOS Universal Links & kinrecipe:// deep links.
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {

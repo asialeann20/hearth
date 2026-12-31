@@ -13,13 +13,13 @@ on:
           - unsigned
           - testflight
       runner:
-        description: 'GitHub macOS runner pool (switch if one pool is busy)'
+        description: 'GitHub macOS runner pool (xcode-27 enables full edge-to-edge iPhone Duo)'
         required: false
-        default: 'macos-26-intel'
+        default: 'xcode-27'
         type: choice
         options:
-          - macos-26-intel
           - xcode-27
+          - macos-26-intel
           - macos-15-intel
           - macos-15
           - macos-latest
@@ -137,7 +137,7 @@ jobs:
     name: Build Kin for iOS
     needs: [verify-apple-secrets]
     if: ${{ !cancelled() && (inputs.mode == 'unsigned' || (inputs.mode == 'testflight' && needs.verify-apple-secrets.result == 'success')) }}
-    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 35
 
     steps:

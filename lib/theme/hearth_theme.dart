@@ -349,11 +349,14 @@ abstract final class HearthTheme {
             color: selected ? Colors.white : HearthColors.walnut,
           );
         }),
-        secondaryLabelStyle: GoogleFonts.dmSans(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: Colors.white,
-        ),
+        secondaryLabelStyle: WidgetStateTextStyle.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return GoogleFonts.dmSans(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: selected ? Colors.white : HearthColors.walnut,
+          );
+        }),
         labelPadding: const EdgeInsets.symmetric(horizontal: 6),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         shape: const StadiumBorder(),

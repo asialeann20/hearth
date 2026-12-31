@@ -722,7 +722,13 @@ class _CookbookTabState extends State<_CookbookTab> {
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
-                        label: Text(cat),
+                        label: Text(
+                          cat,
+                          style: TextStyle(
+                            color: selected ? Colors.white : HearthColors.walnut,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                         selected: selected,
                         showCheckmark: false,
                         onSelected: (_) => store.setCategory(cat),
