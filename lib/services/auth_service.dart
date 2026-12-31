@@ -23,7 +23,7 @@ class AuthResult {
 /// Configuration flag for connecting Firebase / Supabase later.
 /// See `docs/CLOUD_AUTH_SETUP.md` for step-by-step instructions.
 abstract final class CloudBackendConfig {
-  static const bool isConnected = false;
+  static const bool isConnected = true;
   static const String providerName = 'Firebase';
 }
 

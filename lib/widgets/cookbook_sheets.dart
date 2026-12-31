@@ -606,7 +606,7 @@ void showInviteCodeSheet(
                 ],
                 const SizedBox(height: 6),
                 Text(
-                  'Tip: Invite codes work across accounts on this device today. Connect Firebase later to sync across different phones.',
+                  'Share this code with family — anyone who enters it joins this cookbook live from any phone or computer.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
@@ -683,7 +683,7 @@ Future<bool> showJoinByInviteDialog(
                 setModalState(() => error = 'Please enter an invite code.');
               } else {
                 setModalState(
-                  () => error = 'No cookbook found with that invite code on this device.',
+                  () => error = 'No cookbook found with that invite code. Double-check and try again.',
                 );
               }
             },

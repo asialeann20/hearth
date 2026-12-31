@@ -1,21 +1,41 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'firebase_options.dart';
 import 'models/recipe.dart';
 import 'models/user_account.dart';
 import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
 import 'services/auth_service.dart';
+import 'services/firebase_auth_service.dart';
 import 'state/cookbook_store.dart';
 import 'theme/hearth_theme.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const HearthApp());
+  bool firebaseReady = false;
+  if (kIsWeb) {
+    try {
+      await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+      firebaseReady = true;
+    } catch (_) {
+      firebaseReady = false;
+    }
+  }
+  runApp(HearthApp(useFirebase: firebaseReady));
 }
 
 class HearthApp extends StatefulWidget {
-  const HearthApp({super.key, this.authService});
+  const HearthApp({
+    super.key,
+    this.authService,
+    this.store,
+    this.useFirebase = false,
+  });
 
   final AuthService? authService;
+  final CookbookStore? store;
+  final bool useFirebase;
 
   @override
   State<HearthApp> createState() => _HearthAppState();
@@ -23,9 +43,10 @@ class HearthApp extends StatefulWidget {
 
 class _HearthAppState extends State<HearthApp> {
   late final AuthService _authService;
-  final CookbookStore _store = CookbookStore();
+  late final CookbookStore _store;
   final GlobalKey<ScaffoldMessengerState> _messengerKey = GlobalKey();
   bool _ownsAuthService = false;
+  bool _ownsStore = false;
   String? _pendingInviteCode;
   String? _pendingRecipeFragment;
 
@@ -34,10 +55,21 @@ class _HearthAppState extends State<HearthApp> {
     super.initState();
     if (widget.authService != null) {
       _authService = widget.authService!;
+    } else if (widget.useFirebase) {
+      _authService = FirebaseAuthService();
+      _ownsAuthService = true;
     } else {
       _authService = LocalAuthService();
       _ownsAuthService = true;
     }
+
+    if (widget.store != null) {
+      _store = widget.store!;
+    } else {
+      _store = CookbookStore(useCloud: widget.useFirebase);
+      _ownsStore = true;
+    }
+
     _bootstrap();
   }
 
@@ -65,7 +97,6 @@ class _HearthAppState extends State<HearthApp> {
       defaultKitchenName: user.firstName,
     );
 
-    // Apply pending #invite=... link automatically after sign-in/sign-up.
     final invite = _pendingInviteCode;
     if (invite != null && invite.isNotEmpty) {
       _pendingInviteCode = null;
@@ -76,12 +107,11 @@ class _HearthAppState extends State<HearthApp> {
         );
       } else {
         _messengerKey.currentState?.showSnackBar(
-          SnackBar(content: Text('Invite code $invite was not found on this device.')),
+          SnackBar(content: Text('Invite code $invite was not found.')),
         );
       }
     }
 
-    // Apply pending #recipe=... share link automatically after sign-in/sign-up.
     final recipeFrag = _pendingRecipeFragment;
     if (recipeFrag != null && recipeFrag.isNotEmpty) {
       _pendingRecipeFragment = null;
@@ -97,13 +127,13 @@ class _HearthAppState extends State<HearthApp> {
 
   Future<void> _handleSignOut() async {
     await _authService.signOut();
-    _store.clearActiveSession();
+    await _store.clearActiveSession();
   }
 
   @override
   void dispose() {
     if (_ownsAuthService) _authService.dispose();
-    _store.dispose();
+    if (_ownsStore) _store.dispose();
     super.dispose();
   }
 

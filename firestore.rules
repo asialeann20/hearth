@@ -1,0 +1,58 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBookMember(bookId) {
+      return isSignedIn()
+        && request.auth.uid in get(/databases/$(database)/documents/cookbooks/$(bookId)).data.memberIds;
+    }
+
+    // Private per-user kitchen settings, meal plan, and grocery list.
+    match /users/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Invite-code lookup documents (`invites/KIN-XXXX-XXXX`).
+    // Anyone signed in can look up a single known code, but cannot browse/list codes.
+    match /invites/{code} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if isSignedIn()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Shared cookbooks: private to members, joinable only with the matching invite code.
+    match /cookbooks/{bookId} {
+      allow read: if isSignedIn() && request.auth.uid in resource.data.memberIds;
+
+      allow create: if isSignedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.auth.uid in request.resource.data.memberIds;
+
+      allow update: if isSignedIn() && (
+        // Existing members can edit metadata, regenerate code, or leave.
+        request.auth.uid in resource.data.memberIds
+        // Non-members can only add themselves by supplying the exact inviteCode.
+        || (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'joinCode'])
+          && request.resource.data.joinCode == resource.data.inviteCode
+          && request.resource.data.memberIds.hasAll(resource.data.memberIds)
+          && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
+          && request.auth.uid in request.resource.data.memberIds
+        )
+      );
+
+      allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      // Recipes live inside their cookbook subcollection for instant invite-based access control.
+      match /recipes/{recipeId} {
+        allow read, write: if isBookMember(bookId);
+      }
+    }
+  }
+}

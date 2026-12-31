@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/recipe.dart';
@@ -14,10 +16,20 @@ class JoinCookbookResult {
 
 /// Multi-user, invite-code-scoped cookbook store.
 ///
-/// Every new account begins completely empty (no pre-filled sample recipes or
-/// cookbooks). Users only see cookbooks they own or have joined via an invite
-/// code, and each account gets its own isolated meal plan and grocery list.
+/// When [useCloud] is `true`, cookbooks, recipes (under
+/// `cookbooks/{bookId}/recipes`), invite codes (`invites/{code}`), and private
+/// per-user meal plans/groceries (`users/{uid}`) sync in real time with Cloud
+/// Firestore. When `false` (default for unit tests), data stays in
+/// `SharedPreferences`.
 class CookbookStore extends ChangeNotifier {
+  CookbookStore({this.useCloud = false, FirebaseFirestore? firestore})
+      : _firestoreOverride = firestore;
+
+  final bool useCloud;
+  final FirebaseFirestore? _firestoreOverride;
+
+  FirebaseFirestore get _db => _firestoreOverride ?? FirebaseFirestore.instance;
+
   static const _cookbooksKey = 'kin_cookbooks_v2';
   static const _recipesKey = 'kin_recipes_v2';
   static const _activeCookbookPrefix = 'kin_active_cookbook_v2_';
@@ -28,9 +40,15 @@ class CookbookStore extends ChangeNotifier {
   String _currentUserId = '';
   String _familyName = 'My Kitchen';
 
-  // Shared repository backing all accounts on this device (until cloud sync is wired).
+  // Local cache / in-memory store.
   List<Cookbook> _allCookbooks = [];
   List<Recipe> _allRecipes = [];
+  final Map<String, List<Recipe>> _cloudRecipesByBook = {};
+
+  // Firestore listeners.
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _booksSub;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _userSub;
+  final Map<String, StreamSubscription<QuerySnapshot<Map<String, dynamic>>>> _recipeSubs = {};
 
   // Per-user private state.
   String _activeCookbookId = kAllCookbooksId;
@@ -191,16 +209,178 @@ class CookbookStore extends ChangeNotifier {
   String _makeId(String prefix) =>
       '$prefix-${DateTime.now().microsecondsSinceEpoch}-${_allCookbooks.length + _allRecipes.length + _groceries.length + _mealPlan.length}';
 
+  Future<void> _cancelCloudSubscriptions() async {
+    await _booksSub?.cancel();
+    _booksSub = null;
+    await _userSub?.cancel();
+    _userSub = null;
+    for (final sub in _recipeSubs.values) {
+      await sub.cancel();
+    }
+    _recipeSubs.clear();
+    _cloudRecipesByBook.clear();
+  }
+
+  void _rebuildRecipesFromCloud() {
+    final merged = <Recipe>[];
+    for (final list in _cloudRecipesByBook.values) {
+      merged.addAll(list);
+    }
+    merged.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    _allRecipes = merged;
+  }
+
+  void _syncRecipeListeners(Set<String> activeIds) {
+    // Cancel listeners for cookbooks the user no longer belongs to.
+    final toRemove = _recipeSubs.keys.where((id) => !activeIds.contains(id)).toList();
+    for (final id in toRemove) {
+      _recipeSubs.remove(id)?.cancel();
+      _cloudRecipesByBook.remove(id);
+    }
+
+    // Subscribe to any newly visible cookbooks.
+    for (final bookId in activeIds) {
+      if (_recipeSubs.containsKey(bookId)) continue;
+      _recipeSubs[bookId] = _db
+          .collection('cookbooks')
+          .doc(bookId)
+          .collection('recipes')
+          .snapshots()
+          .listen((snap) {
+        _cloudRecipesByBook[bookId] = snap.docs
+            .map((d) => Recipe.fromJson({...d.data(), 'id': d.id, 'cookbookId': bookId}))
+            .toList();
+        _rebuildRecipesFromCloud();
+        notifyListeners();
+      }, onError: (_) {
+        // Ignore transient permission churn while leaving/deleting a book.
+      });
+    }
+  }
+
   /// Loads shared cookbooks/recipes plus per-user private state for [userId].
   /// New users always start completely empty.
   Future<void> load({String userId = '', String? defaultKitchenName}) async {
+    await _cancelCloudSubscriptions();
     _currentUserId = userId;
     _searchQuery = '';
     _selectedCategory = 'All';
     _selectedDietary.clear();
     _selectedOccasions.clear();
     _favoritesOnly = false;
+    _allCookbooks = [];
+    _allRecipes = [];
+    _mealPlan = [];
+    _groceries = [];
+    _activeCookbookId = kAllCookbooksId;
 
+    final fallbackKitchen = (defaultKitchenName?.trim().isNotEmpty ?? false)
+        ? "${defaultKitchenName!.trim()}'s Kitchen"
+        : 'My Kitchen';
+    _familyName = fallbackKitchen;
+
+    if (useCloud && _currentUserId.isNotEmpty) {
+      await _loadFromFirestore(fallbackKitchen);
+      _isLoaded = true;
+      notifyListeners();
+      return;
+    }
+
+    await _loadFromLocalPrefs(fallbackKitchen);
+    _isLoaded = true;
+    notifyListeners();
+  }
+
+  Future<void> _loadFromFirestore(String fallbackKitchen) async {
+    try {
+      final userRef = _db.collection('users').doc(_currentUserId);
+      final userDoc = await userRef.get();
+      if (userDoc.exists && userDoc.data() != null) {
+        _applyUserDoc(userDoc.data()!, fallbackKitchen);
+      } else {
+        await userRef.set({
+          'familyName': fallbackKitchen,
+          'activeCookbookId': kAllCookbooksId,
+          'mealPlan': const [],
+          'groceries': const [],
+          'updatedAt': DateTime.now().toIso8601String(),
+        });
+      }
+
+      _userSub = userRef.snapshots().listen((snap) {
+        if (snap.exists && snap.data() != null) {
+          _applyUserDoc(snap.data()!, fallbackKitchen);
+          notifyListeners();
+        }
+      }, onError: (_) {});
+
+      final booksQuery = _db
+          .collection('cookbooks')
+          .where('memberIds', arrayContains: _currentUserId);
+
+      final initialBooks = await booksQuery.get();
+      _allCookbooks = initialBooks.docs
+          .map((d) => Cookbook.fromJson({...d.data(), 'id': d.id}))
+          .toList()
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+      final bookIds = _allCookbooks.map((c) => c.id).toSet();
+      if (_activeCookbookId != kAllCookbooksId && !bookIds.contains(_activeCookbookId)) {
+        _activeCookbookId = kAllCookbooksId;
+      }
+
+      // Fetch initial recipes for every accessible cookbook before dismissing splash.
+      for (final bookId in bookIds) {
+        final rSnap = await _db
+            .collection('cookbooks')
+            .doc(bookId)
+            .collection('recipes')
+            .get();
+        _cloudRecipesByBook[bookId] = rSnap.docs
+            .map((d) => Recipe.fromJson({...d.data(), 'id': d.id, 'cookbookId': bookId}))
+            .toList();
+      }
+      _rebuildRecipesFromCloud();
+      _syncRecipeListeners(bookIds);
+
+      _booksSub = booksQuery.snapshots().listen((snap) {
+        _allCookbooks = snap.docs
+            .map((d) => Cookbook.fromJson({...d.data(), 'id': d.id}))
+            .toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        final ids = _allCookbooks.map((c) => c.id).toSet();
+        if (_activeCookbookId != kAllCookbooksId && !ids.contains(_activeCookbookId)) {
+          _activeCookbookId = kAllCookbooksId;
+        }
+        _syncRecipeListeners(ids);
+        _rebuildRecipesFromCloud();
+        notifyListeners();
+      }, onError: (_) {});
+    } catch (_) {
+      // If Firestore rules aren't pasted yet, start blank without crashing.
+      _allCookbooks = [];
+      _allRecipes = [];
+    }
+  }
+
+  void _applyUserDoc(Map<String, dynamic> data, String fallbackKitchen) {
+    final name = data['familyName']?.toString().trim() ?? '';
+    _familyName = name.isNotEmpty ? name : fallbackKitchen;
+    final active = data['activeCookbookId']?.toString() ?? kAllCookbooksId;
+    _activeCookbookId = active;
+    _mealPlan = (data['mealPlan'] as List?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(MealPlanEntry.fromJson)
+            .toList() ??
+        [];
+    _groceries = (data['groceries'] as List?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(GroceryItem.fromJson)
+            .toList() ??
+        [];
+  }
+
+  Future<void> _loadFromLocalPrefs(String fallbackKitchen) async {
     try {
       final prefs = await SharedPreferences.getInstance();
 
@@ -213,8 +393,6 @@ class CookbookStore extends ChangeNotifier {
               .map(Cookbook.fromJson)
               .toList();
         }
-      } else {
-        _allCookbooks = [];
       }
 
       final recipesJson = prefs.getString(_recipesKey);
@@ -226,23 +404,15 @@ class CookbookStore extends ChangeNotifier {
               .map(Recipe.fromJson)
               .toList();
         }
-      } else {
-        _allRecipes = [];
       }
 
       if (_currentUserId.isNotEmpty) {
-        _familyName = prefs.getString('$_familyNamePrefix$_currentUserId') ??
-            ((defaultKitchenName?.trim().isNotEmpty ?? false)
-                ? "${defaultKitchenName!.trim()}'s Kitchen"
-                : 'My Kitchen');
-
+        _familyName = prefs.getString('$_familyNamePrefix$_currentUserId') ?? fallbackKitchen;
         final allowed = _accessibleCookbookIds;
         final storedActive = prefs.getString('$_activeCookbookPrefix$_currentUserId');
         if (storedActive == kAllCookbooksId ||
             (storedActive != null && allowed.contains(storedActive))) {
           _activeCookbookId = storedActive!;
-        } else {
-          _activeCookbookId = kAllCookbooksId;
         }
 
         final planJson = prefs.getString('$_mealPlanPrefix$_currentUserId');
@@ -253,11 +423,7 @@ class CookbookStore extends ChangeNotifier {
                 .whereType<Map<String, dynamic>>()
                 .map(MealPlanEntry.fromJson)
                 .toList();
-          } else {
-            _mealPlan = [];
           }
-        } else {
-          _mealPlan = [];
         }
 
         final grocJson = prefs.getString('$_groceriesPrefix$_currentUserId');
@@ -268,32 +434,23 @@ class CookbookStore extends ChangeNotifier {
                 .whereType<Map<String, dynamic>>()
                 .map(GroceryItem.fromJson)
                 .toList();
-          } else {
-            _groceries = [];
           }
-        } else {
-          _groceries = [];
         }
-      } else {
-        _activeCookbookId = kAllCookbooksId;
-        _mealPlan = [];
-        _groceries = [];
       }
     } catch (_) {
       _allCookbooks = [];
       _allRecipes = [];
-      _activeCookbookId = kAllCookbooksId;
       _mealPlan = [];
       _groceries = [];
     }
-
-    _isLoaded = true;
-    notifyListeners();
   }
 
   /// Clears in-memory user-scoped view when signing out (does not erase saved data).
-  void clearActiveSession() {
+  Future<void> clearActiveSession() async {
+    await _cancelCloudSubscriptions();
     _currentUserId = '';
+    _allCookbooks = [];
+    _allRecipes = [];
     _activeCookbookId = kAllCookbooksId;
     _mealPlan = [];
     _groceries = [];
@@ -305,7 +462,24 @@ class CookbookStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _persistAll() async {
+  Future<void> _persistUserPrivate() async {
+    if (useCloud && _currentUserId.isNotEmpty) {
+      try {
+        await _db.collection('users').doc(_currentUserId).set({
+          'familyName': _familyName,
+          'activeCookbookId': _activeCookbookId,
+          'mealPlan': _mealPlan.map((m) => m.toJson()).toList(),
+          'groceries': _groceries.map((g) => g.toJson()).toList(),
+          'updatedAt': DateTime.now().toIso8601String(),
+        });
+      } catch (_) {}
+      return;
+    }
+    await _persistLocalAll();
+  }
+
+  Future<void> _persistLocalAll() async {
+    if (useCloud) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _cookbooksKey,
@@ -337,8 +511,6 @@ class CookbookStore extends ChangeNotifier {
     return code;
   }
 
-  /// Extracts a normalized invite code from either raw text (`KIN-XXXX-XXXX`)
-  /// or an invite URL (`https://asialeann20.github.io/hearth/#invite=KIN-XXXX-XXXX`).
   static String extractInviteCode(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return '';
@@ -363,14 +535,14 @@ class CookbookStore extends ChangeNotifier {
     if (trimmed.isEmpty) return;
     _familyName = trimmed;
     notifyListeners();
-    await _persistAll();
+    await _persistUserPrivate();
   }
 
   Future<void> setActiveCookbook(String cookbookId) async {
     if (cookbookId != kAllCookbooksId && cookbookById(cookbookId) == null) return;
     _activeCookbookId = cookbookId;
     notifyListeners();
-    await _persistAll();
+    await _persistUserPrivate();
   }
 
   Future<Cookbook> createCookbook({
@@ -389,12 +561,29 @@ class CookbookStore extends ChangeNotifier {
       inviteCode: _generateUniqueInviteCode(),
       createdAt: DateTime.now(),
     );
-    _allCookbooks.add(created);
-    if (cookbooks.length == 1) {
-      _activeCookbookId = created.id;
+
+    if (useCloud && _currentUserId.isNotEmpty) {
+      final batch = _db.batch();
+      batch.set(_db.collection('cookbooks').doc(created.id), created.toJson());
+      batch.set(_db.collection('invites').doc(created.inviteCode), {
+        'cookbookId': created.id,
+        'ownerId': _currentUserId,
+        'name': created.name,
+        'createdAt': created.createdAt.toIso8601String(),
+      });
+      await batch.commit();
+      _allCookbooks.add(created);
+      if (cookbooks.length == 1) _activeCookbookId = created.id;
+      _syncRecipeListeners(_accessibleCookbookIds);
+      notifyListeners();
+      await _persistUserPrivate();
+      return created;
     }
+
+    _allCookbooks.add(created);
+    if (cookbooks.length == 1) _activeCookbookId = created.id;
     notifyListeners();
-    await _persistAll();
+    await _persistLocalAll();
     return created;
   }
 
@@ -408,30 +597,104 @@ class CookbookStore extends ChangeNotifier {
     if (idx == -1 || !_accessibleCookbookIds.contains(id)) return;
     final current = _allCookbooks[idx];
     final nextName = (name?.trim().isNotEmpty ?? false) ? name!.trim() : current.name;
-    _allCookbooks[idx] = current.copyWith(
+    final updated = current.copyWith(
       name: nextName,
       description: description != null ? description.trim() : current.description,
       accentColorValue: accentColorValue ?? current.accentColorValue,
     );
+    _allCookbooks[idx] = updated;
     notifyListeners();
-    await _persistAll();
+
+    if (useCloud && _currentUserId.isNotEmpty) {
+      await _db.collection('cookbooks').doc(id).update({
+        'name': updated.name,
+        'description': updated.description,
+        'accentColorValue': updated.accentColorValue,
+      });
+      return;
+    }
+    await _persistLocalAll();
   }
 
   Future<String?> regenerateInviteCode(String cookbookId) async {
     final idx = _allCookbooks.indexWhere((c) => c.id == cookbookId);
     if (idx == -1 || !_accessibleCookbookIds.contains(cookbookId)) return null;
+    final current = _allCookbooks[idx];
     final freshCode = _generateUniqueInviteCode();
-    _allCookbooks[idx] = _allCookbooks[idx].copyWith(inviteCode: freshCode);
+    _allCookbooks[idx] = current.copyWith(inviteCode: freshCode);
     notifyListeners();
-    await _persistAll();
+
+    if (useCloud && _currentUserId.isNotEmpty) {
+      final batch = _db.batch();
+      if (current.inviteCode.isNotEmpty) {
+        batch.delete(_db.collection('invites').doc(current.inviteCode));
+      }
+      batch.set(_db.collection('invites').doc(freshCode), {
+        'cookbookId': cookbookId,
+        'ownerId': current.ownerId,
+        'name': current.name,
+        'createdAt': DateTime.now().toIso8601String(),
+      });
+      batch.update(_db.collection('cookbooks').doc(cookbookId), {
+        'inviteCode': freshCode,
+      });
+      await batch.commit();
+      return freshCode;
+    }
+
+    await _persistLocalAll();
     return freshCode;
   }
 
-  /// Joins a shared cookbook using an invite code or `#invite=...` URL.
   Future<JoinCookbookResult> joinCookbookByInviteCode(String rawInput) async {
     final code = extractInviteCode(rawInput);
     if (code.isEmpty) {
       return const JoinCookbookResult(status: JoinCookbookStatus.empty);
+    }
+
+    if (useCloud && _currentUserId.isNotEmpty) {
+      try {
+        final inviteSnap = await _db.collection('invites').doc(code).get();
+        if (!inviteSnap.exists || inviteSnap.data() == null) {
+          return const JoinCookbookResult(status: JoinCookbookStatus.notFound);
+        }
+        final bookId = inviteSnap.data()!['cookbookId']?.toString() ?? '';
+        if (bookId.isEmpty) {
+          return const JoinCookbookResult(status: JoinCookbookStatus.notFound);
+        }
+
+        final existing = cookbookById(bookId);
+        if (existing != null) {
+          _activeCookbookId = existing.id;
+          notifyListeners();
+          await _persistUserPrivate();
+          return JoinCookbookResult(
+            status: JoinCookbookStatus.alreadyMember,
+            cookbook: existing,
+          );
+        }
+
+        final bookRef = _db.collection('cookbooks').doc(bookId);
+        await bookRef.update({
+          'memberIds': FieldValue.arrayUnion([_currentUserId]),
+          'joinCode': code,
+        });
+
+        final bookSnap = await bookRef.get();
+        if (!bookSnap.exists || bookSnap.data() == null) {
+          return const JoinCookbookResult(status: JoinCookbookStatus.notFound);
+        }
+        final joined = Cookbook.fromJson({...bookSnap.data()!, 'id': bookSnap.id});
+        _allCookbooks.removeWhere((c) => c.id == joined.id);
+        _allCookbooks.add(joined);
+        _activeCookbookId = joined.id;
+        _syncRecipeListeners(_accessibleCookbookIds);
+        notifyListeners();
+        await _persistUserPrivate();
+        return JoinCookbookResult(status: JoinCookbookStatus.joined, cookbook: joined);
+      } catch (_) {
+        return const JoinCookbookResult(status: JoinCookbookStatus.notFound);
+      }
     }
 
     final idx = _allCookbooks.indexWhere(
@@ -445,23 +708,21 @@ class CookbookStore extends ChangeNotifier {
     if (book.isAccessibleBy(_currentUserId)) {
       _activeCookbookId = book.id;
       notifyListeners();
-      await _persistAll();
+      await _persistLocalAll();
       return JoinCookbookResult(
         status: JoinCookbookStatus.alreadyMember,
         cookbook: book,
       );
     }
 
-    final updatedMembers = [...book.memberIds, _currentUserId];
-    final updated = book.copyWith(memberIds: updatedMembers);
+    final updated = book.copyWith(memberIds: [...book.memberIds, _currentUserId]);
     _allCookbooks[idx] = updated;
     _activeCookbookId = updated.id;
     notifyListeners();
-    await _persistAll();
+    await _persistLocalAll();
     return JoinCookbookResult(status: JoinCookbookStatus.joined, cookbook: updated);
   }
 
-  /// Leaves a shared cookbook without deleting it for the owner or other members.
   Future<bool> leaveCookbook(String cookbookId) async {
     final idx = _allCookbooks.indexWhere((c) => c.id == cookbookId);
     if (idx == -1) return false;
@@ -469,23 +730,68 @@ class CookbookStore extends ChangeNotifier {
     if (book.isOwnedBy(_currentUserId)) return false;
 
     final remaining = book.memberIds.where((id) => id != _currentUserId).toList();
-    _allCookbooks[idx] = book.copyWith(memberIds: remaining);
-    if (_activeCookbookId == cookbookId) {
-      _activeCookbookId = kAllCookbooksId;
-    }
     final removedRecipeIds =
         _allRecipes.where((r) => r.cookbookId == cookbookId).map((r) => r.id).toSet();
     _mealPlan.removeWhere((m) => removedRecipeIds.contains(m.recipeId));
+    if (_activeCookbookId == cookbookId) _activeCookbookId = kAllCookbooksId;
+
+    if (useCloud && _currentUserId.isNotEmpty) {
+      await _db.collection('cookbooks').doc(cookbookId).update({
+        'memberIds': FieldValue.arrayRemove([_currentUserId]),
+      });
+      _allCookbooks.removeAt(idx);
+      _syncRecipeListeners(_accessibleCookbookIds);
+      _rebuildRecipesFromCloud();
+      notifyListeners();
+      await _persistUserPrivate();
+      return true;
+    }
+
+    _allCookbooks[idx] = book.copyWith(memberIds: remaining);
     notifyListeners();
-    await _persistAll();
+    await _persistLocalAll();
     return true;
   }
 
-  /// Deletes a cookbook owned by the current user.
-  /// If [moveRecipesToId] is supplied, recipes move there; otherwise they are removed.
   Future<bool> deleteCookbook(String id, {String? moveRecipesToId}) async {
     final idx = _allCookbooks.indexWhere((c) => c.id == id);
     if (idx == -1 || !_accessibleCookbookIds.contains(id)) return false;
+    final book = _allCookbooks[idx];
+
+    if (useCloud && _currentUserId.isNotEmpty) {
+      final recipesToHandle = _allRecipes.where((r) => r.cookbookId == id).toList();
+      final batch = _db.batch();
+      for (final r in recipesToHandle) {
+        final oldRef = _db.collection('cookbooks').doc(id).collection('recipes').doc(r.id);
+        if (moveRecipesToId != null &&
+            moveRecipesToId != id &&
+            cookbookById(moveRecipesToId) != null) {
+          final moved = r.copyWith(cookbookId: moveRecipesToId);
+          batch.set(
+            _db.collection('cookbooks').doc(moveRecipesToId).collection('recipes').doc(r.id),
+            moved.toJson(),
+          );
+        }
+        batch.delete(oldRef);
+      }
+      if (book.inviteCode.isNotEmpty) {
+        batch.delete(_db.collection('invites').doc(book.inviteCode));
+      }
+      batch.delete(_db.collection('cookbooks').doc(id));
+      await batch.commit();
+
+      if (moveRecipesToId == null || moveRecipesToId == id) {
+        final removedIds = recipesToHandle.map((r) => r.id).toSet();
+        _mealPlan.removeWhere((m) => removedIds.contains(m.recipeId));
+      }
+      _allCookbooks.removeAt(idx);
+      if (_activeCookbookId == id) _activeCookbookId = kAllCookbooksId;
+      _syncRecipeListeners(_accessibleCookbookIds);
+      _rebuildRecipesFromCloud();
+      notifyListeners();
+      await _persistUserPrivate();
+      return true;
+    }
 
     if (moveRecipesToId != null &&
         moveRecipesToId != id &&
@@ -499,13 +805,10 @@ class CookbookStore extends ChangeNotifier {
       _allRecipes.removeWhere((r) => r.cookbookId == id);
       _mealPlan.removeWhere((m) => removedRecipeIds.contains(m.recipeId));
     }
-
     _allCookbooks.removeAt(idx);
-    if (_activeCookbookId == id) {
-      _activeCookbookId = kAllCookbooksId;
-    }
+    if (_activeCookbookId == id) _activeCookbookId = kAllCookbooksId;
     notifyListeners();
-    await _persistAll();
+    await _persistLocalAll();
     return true;
   }
 
@@ -513,9 +816,25 @@ class CookbookStore extends ChangeNotifier {
     if (cookbookById(targetCookbookId) == null) return;
     final idx = _allRecipes.indexWhere((r) => r.id == recipeId);
     if (idx == -1) return;
-    _allRecipes[idx] = _allRecipes[idx].copyWith(cookbookId: targetCookbookId);
+    final old = _allRecipes[idx];
+    if (old.cookbookId == targetCookbookId) return;
+    final moved = old.copyWith(cookbookId: targetCookbookId);
+    _allRecipes[idx] = moved;
     notifyListeners();
-    await _persistAll();
+
+    if (useCloud && _currentUserId.isNotEmpty) {
+      final batch = _db.batch();
+      batch.set(
+        _db.collection('cookbooks').doc(targetCookbookId).collection('recipes').doc(moved.id),
+        moved.toJson(),
+      );
+      batch.delete(
+        _db.collection('cookbooks').doc(old.cookbookId).collection('recipes').doc(old.id),
+      );
+      await batch.commit();
+      return;
+    }
+    await _persistLocalAll();
   }
 
   Future<Recipe?> duplicateRecipeToCookbook(String recipeId, String targetCookbookId) async {
@@ -529,7 +848,17 @@ class CookbookStore extends ChangeNotifier {
     );
     _allRecipes.insert(0, copy);
     notifyListeners();
-    await _persistAll();
+
+    if (useCloud && _currentUserId.isNotEmpty) {
+      await _db
+          .collection('cookbooks')
+          .doc(targetCookbookId)
+          .collection('recipes')
+          .doc(copy.id)
+          .set(copy.toJson());
+      return copy;
+    }
+    await _persistLocalAll();
     return copy;
   }
 
@@ -577,12 +906,38 @@ class CookbookStore extends ChangeNotifier {
   }
 
   // --- Recipe CRUD ---
+  Future<void> _saveRecipeToBackend(Recipe recipe, {String? previousCookbookId}) async {
+    if (useCloud && _currentUserId.isNotEmpty) {
+      if (previousCookbookId != null && previousCookbookId != recipe.cookbookId) {
+        final batch = _db.batch();
+        batch.set(
+          _db.collection('cookbooks').doc(recipe.cookbookId).collection('recipes').doc(recipe.id),
+          recipe.toJson(),
+        );
+        batch.delete(
+          _db.collection('cookbooks').doc(previousCookbookId).collection('recipes').doc(recipe.id),
+        );
+        await batch.commit();
+      } else {
+        await _db
+            .collection('cookbooks')
+            .doc(recipe.cookbookId)
+            .collection('recipes')
+            .doc(recipe.id)
+            .set(recipe.toJson());
+      }
+      return;
+    }
+    await _persistLocalAll();
+  }
+
   Future<void> toggleFavorite(String recipeId) async {
     final idx = _allRecipes.indexWhere((r) => r.id == recipeId);
     if (idx == -1 || !_accessibleCookbookIds.contains(_allRecipes[idx].cookbookId)) return;
-    _allRecipes[idx] = _allRecipes[idx].copyWith(isFavorite: !_allRecipes[idx].isFavorite);
+    final updated = _allRecipes[idx].copyWith(isFavorite: !_allRecipes[idx].isFavorite);
+    _allRecipes[idx] = updated;
     notifyListeners();
-    await _persistAll();
+    await _saveRecipeToBackend(updated);
   }
 
   Future<Recipe> saveRecipe(Recipe recipe) async {
@@ -600,6 +955,7 @@ class CookbookStore extends ChangeNotifier {
     }
 
     final idx = _allRecipes.indexWhere((r) => r.id == recipe.id);
+    final prevCookbookId = idx != -1 ? _allRecipes[idx].cookbookId : null;
     final saved = recipe.copyWith(
       id: recipe.id.isEmpty ? _makeId('rec') : recipe.id,
       cookbookId: targetCookbookId,
@@ -610,15 +966,28 @@ class CookbookStore extends ChangeNotifier {
       _allRecipes[idx] = saved;
     }
     notifyListeners();
-    await _persistAll();
+    await _saveRecipeToBackend(saved, previousCookbookId: prevCookbookId);
     return saved;
   }
 
   Future<void> deleteRecipe(String recipeId) async {
-    _allRecipes.removeWhere((r) => r.id == recipeId);
+    final idx = _allRecipes.indexWhere((r) => r.id == recipeId);
+    if (idx == -1) return;
+    final removed = _allRecipes.removeAt(idx);
     _mealPlan.removeWhere((m) => m.recipeId == recipeId);
     notifyListeners();
-    await _persistAll();
+
+    if (useCloud && _currentUserId.isNotEmpty) {
+      await _db
+          .collection('cookbooks')
+          .doc(removed.cookbookId)
+          .collection('recipes')
+          .doc(removed.id)
+          .delete();
+      await _persistUserPrivate();
+      return;
+    }
+    await _persistLocalAll();
   }
 
   Future<void> addComment({
@@ -636,10 +1005,10 @@ class CookbookStore extends ChangeNotifier {
       rating: rating.clamp(1, 5),
       createdAt: DateTime.now(),
     );
-    final updated = [comment, ..._allRecipes[idx].comments];
-    _allRecipes[idx] = _allRecipes[idx].copyWith(comments: updated);
+    final updated = _allRecipes[idx].copyWith(comments: [comment, ..._allRecipes[idx].comments]);
+    _allRecipes[idx] = updated;
     notifyListeners();
-    await _persistAll();
+    await _saveRecipeToBackend(updated);
   }
 
   Future<void> addVariation({
@@ -657,10 +1026,11 @@ class CookbookStore extends ChangeNotifier {
       note: note.trim(),
       createdAt: DateTime.now(),
     );
-    final updated = [variation, ..._allRecipes[idx].variations];
-    _allRecipes[idx] = _allRecipes[idx].copyWith(variations: updated);
+    final updated =
+        _allRecipes[idx].copyWith(variations: [variation, ..._allRecipes[idx].variations]);
+    _allRecipes[idx] = updated;
     notifyListeners();
-    await _persistAll();
+    await _saveRecipeToBackend(updated);
   }
 
   // --- Meal Planner ---
@@ -686,7 +1056,7 @@ class CookbookStore extends ChangeNotifier {
     );
     _mealPlan.add(entry);
     notifyListeners();
-    await _persistAll();
+    await _persistUserPrivate();
   }
 
   Future<void> updateMealPlanServings(String entryId, int servings) async {
@@ -694,19 +1064,19 @@ class CookbookStore extends ChangeNotifier {
     if (idx == -1) return;
     _mealPlan[idx] = _mealPlan[idx].copyWith(servings: servings.clamp(1, 100));
     notifyListeners();
-    await _persistAll();
+    await _persistUserPrivate();
   }
 
   Future<void> removeMealPlanEntry(String entryId) async {
     _mealPlan.removeWhere((m) => m.id == entryId);
     notifyListeners();
-    await _persistAll();
+    await _persistUserPrivate();
   }
 
   Future<void> clearMealPlan() async {
     _mealPlan.clear();
     notifyListeners();
-    await _persistAll();
+    await _persistUserPrivate();
   }
 
   // --- Grocery List ---
@@ -734,7 +1104,7 @@ class CookbookStore extends ChangeNotifier {
     }
 
     notifyListeners();
-    await _persistAll();
+    await _persistUserPrivate();
     return added;
   }
 
@@ -757,7 +1127,7 @@ class CookbookStore extends ChangeNotifier {
       }
     }
     notifyListeners();
-    await _persistAll();
+    await _persistUserPrivate();
     return count;
   }
 
@@ -819,7 +1189,7 @@ class CookbookStore extends ChangeNotifier {
       ),
     );
     notifyListeners();
-    await _persistAll();
+    await _persistUserPrivate();
   }
 
   Future<void> toggleGroceryItem(String id) async {
@@ -827,19 +1197,19 @@ class CookbookStore extends ChangeNotifier {
     if (idx == -1) return;
     _groceries[idx] = _groceries[idx].copyWith(checked: !_groceries[idx].checked);
     notifyListeners();
-    await _persistAll();
+    await _persistUserPrivate();
   }
 
   Future<void> removeGroceryItem(String id) async {
     _groceries.removeWhere((g) => g.id == id);
     notifyListeners();
-    await _persistAll();
+    await _persistUserPrivate();
   }
 
   Future<void> clearCheckedGroceries() async {
     _groceries.removeWhere((g) => g.checked);
     notifyListeners();
-    await _persistAll();
+    await _persistUserPrivate();
   }
 
   String groceriesToShareText() {
@@ -890,7 +1260,6 @@ class CookbookStore extends ChangeNotifier {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return 0;
 
-    // 1. Try multi-cookbook or full cookbook JSON
     if (trimmed.startsWith('{')) {
       try {
         final decoded = jsonDecode(trimmed);
@@ -906,14 +1275,12 @@ class CookbookStore extends ChangeNotifier {
               if (existingMine != null) {
                 cookbookIdMap[book.id] = existingMine.id;
               } else {
-                final fresh = book.copyWith(
-                  id: _makeId('cb'),
-                  ownerId: _currentUserId,
-                  memberIds: _currentUserId.isNotEmpty ? [_currentUserId] : const [],
-                  inviteCode: _generateUniqueInviteCode(),
+                final created = await createCookbook(
+                  name: book.name,
+                  description: book.description,
+                  accentColorValue: book.accentColorValue,
                 );
-                _allCookbooks.add(fresh);
-                cookbookIdMap[book.id] = fresh.id;
+                cookbookIdMap[book.id] = created.id;
               }
             }
           }
@@ -936,25 +1303,21 @@ class CookbookStore extends ChangeNotifier {
                 (cookbookById(recipe.cookbookId) != null
                     ? recipe.cookbookId
                     : fallbackBookId);
-            final fresh = recipe.copyWith(
-              id: recipe.id.isEmpty || findById(recipe.id) != null
-                  ? _makeId('imp')
-                  : recipe.id,
-              cookbookId: mappedBookId,
+            await saveRecipe(
+              recipe.copyWith(
+                id: recipe.id.isEmpty || findById(recipe.id) != null
+                    ? _makeId('imp')
+                    : recipe.id,
+                cookbookId: mappedBookId,
+              ),
             );
-            _allRecipes.insert(0, fresh);
             imported++;
-          }
-          if (imported > 0) {
-            notifyListeners();
-            await _persistAll();
           }
           return imported;
         }
       } catch (_) {}
     }
 
-    // 2. Try single recipe JSON or shareable URL/token
     final single = Recipe.tryDecodeSharedPayload(trimmed);
     if (single != null) {
       String targetBookId = defaultTargetCookbookId;
@@ -963,16 +1326,21 @@ class CookbookStore extends ChangeNotifier {
         targetBookId = created.id;
       }
       final exists = _allRecipes.any((r) => r.id == single.id);
-      final toInsert = single.copyWith(
-        id: exists || single.id.isEmpty ? _makeId('imp') : single.id,
-        cookbookId: targetBookId,
+      await saveRecipe(
+        single.copyWith(
+          id: exists || single.id.isEmpty ? _makeId('imp') : single.id,
+          cookbookId: targetBookId,
+        ),
       );
-      _allRecipes.insert(0, toInsert);
-      notifyListeners();
-      await _persistAll();
       return 1;
     }
 
     return 0;
+  }
+
+  @override
+  void dispose() {
+    _cancelCloudSubscriptions();
+    super.dispose();
   }
 }
