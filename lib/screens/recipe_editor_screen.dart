@@ -87,6 +87,7 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
   late final TextEditingController _cookCtrl;
   late final TextEditingController _servingsCtrl;
   late final TextEditingController _storyCtrl;
+  late final TextEditingController _sourceUrlCtrl;
 
   String _cookbookId = kDefaultCookbookId;
   String _category = 'Mains';
@@ -110,6 +111,7 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
     _cookCtrl = TextEditingController(text: (e?.cookMinutes ?? 30).toString());
     _servingsCtrl = TextEditingController(text: (e?.baseServings ?? 4).toString());
     _storyCtrl = TextEditingController(text: e?.story ?? '');
+    _sourceUrlCtrl = TextEditingController(text: e?.sourceUrl ?? '');
     _cookbookId = e?.cookbookId ??
         widget.initialCookbookId ??
         (widget.cookbooks.isNotEmpty ? widget.cookbooks.first.id : kDefaultCookbookId);
@@ -157,6 +159,7 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
     _cookCtrl.dispose();
     _servingsCtrl.dispose();
     _storyCtrl.dispose();
+    _sourceUrlCtrl.dispose();
     for (final i in _ingredients) {
       i.dispose();
     }
@@ -201,15 +204,20 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
       );
     }
 
-    if (ingredients.isEmpty) {
+    final cleanSourceUrl = Recipe.extractFirstUrl(_sourceUrlCtrl.text);
+    if (ingredients.isEmpty && cleanSourceUrl.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please include at least one ingredient.')),
+        const SnackBar(
+          content: Text('Please include at least one ingredient (or a recipe link).'),
+        ),
       );
       return;
     }
-    if (steps.isEmpty) {
+    if (steps.isEmpty && cleanSourceUrl.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please include at least one step.')),
+        const SnackBar(
+          content: Text('Please include at least one step (or a recipe link).'),
+        ),
       );
       return;
     }
@@ -220,7 +228,9 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
       title: _titleCtrl.text.trim(),
       subtitle: _subtitleCtrl.text.trim(),
       contributor: _contributorCtrl.text.trim().isEmpty
-          ? 'Family Kitchen'
+          ? (cleanSourceUrl.isNotEmpty
+              ? Recipe.detectSourcePlatform(cleanSourceUrl)
+              : 'Family Kitchen')
           : _contributorCtrl.text.trim(),
       relationship: _relationshipCtrl.text.trim(),
       originYear: int.tryParse(_yearCtrl.text.trim()),
@@ -232,6 +242,7 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
       baseServings: (int.tryParse(_servingsCtrl.text.trim()) ?? 4).clamp(1, 100),
       story: _storyCtrl.text.trim(),
       imageAsset: _selectedPhoto,
+      sourceUrl: cleanSourceUrl,
       isFavorite: widget.existing?.isFavorite ?? false,
       ingredients: ingredients,
       steps: steps,
@@ -541,6 +552,16 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
                 decoration: const InputDecoration(
                   labelText: 'Family Story & Memory',
                   hintText: 'Where did this recipe come from? Who always asks for it?',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _sourceUrlCtrl,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'Original Link (optional)',
+                  hintText: 'Paste a TikTok, Facebook, Instagram, or blog URL',
+                  prefixIcon: Icon(Icons.link_rounded, color: HearthColors.taupe),
                 ),
               ),
               const SizedBox(height: 20),

@@ -451,6 +451,7 @@ class Recipe {
     required this.baseServings,
     this.story = '',
     this.imageAsset = '',
+    this.sourceUrl = '',
     this.isFavorite = false,
     required this.ingredients,
     required this.steps,
@@ -474,12 +475,40 @@ class Recipe {
   final int baseServings;
   final String story;
   final String imageAsset;
+  final String sourceUrl;
   final bool isFavorite;
   final List<Ingredient> ingredients;
   final List<RecipeStep> steps;
   final List<FamilyComment> comments;
   final List<VariationNote> variations;
   final DateTime createdAt;
+
+  /// Extracts the first http(s) URL from arbitrary share text (TikTok, FB, etc.).
+  static String extractFirstUrl(String raw) {
+    final match = RegExp(r'https?://[^\s<>"]+').firstMatch(raw.trim());
+    if (match == null) return '';
+    return match.group(0)!.replaceAll(RegExp(r'[),.;!?]+$'), '');
+  }
+
+  /// Friendly platform label for a saved recipe URL.
+  static String detectSourcePlatform(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null || uri.host.isEmpty) return 'Web Link';
+    final host = uri.host.toLowerCase().replaceFirst(RegExp(r'^www\.'), '');
+    if (host.contains('tiktok.com')) return 'TikTok';
+    if (host.contains('facebook.com') || host.contains('fb.watch') || host == 'fb.com') {
+      return 'Facebook';
+    }
+    if (host.contains('instagram.com') || host.contains('instagr.am')) return 'Instagram';
+    if (host.contains('youtube.com') || host == 'youtu.be') return 'YouTube';
+    if (host.contains('pinterest.') || host == 'pin.it') return 'Pinterest';
+    if (host.contains('reddit.com')) return 'Reddit';
+    if (host.contains('threads.net')) return 'Threads';
+    return host;
+  }
+
+  bool get hasSourceLink => sourceUrl.trim().isNotEmpty;
+  String get sourceLabel => detectSourcePlatform(sourceUrl);
 
   int get totalMinutes => prepMinutes + cookMinutes;
 
@@ -512,6 +541,7 @@ class Recipe {
     int? baseServings,
     String? story,
     String? imageAsset,
+    String? sourceUrl,
     bool? isFavorite,
     List<Ingredient>? ingredients,
     List<RecipeStep>? steps,
@@ -535,6 +565,7 @@ class Recipe {
       baseServings: baseServings ?? this.baseServings,
       story: story ?? this.story,
       imageAsset: imageAsset ?? this.imageAsset,
+      sourceUrl: sourceUrl ?? this.sourceUrl,
       isFavorite: isFavorite ?? this.isFavorite,
       ingredients: ingredients ?? this.ingredients,
       steps: steps ?? this.steps,
@@ -560,6 +591,7 @@ class Recipe {
         'baseServings': baseServings,
         'story': story,
         'imageAsset': imageAsset,
+        'sourceUrl': sourceUrl,
         'isFavorite': isFavorite,
         'ingredients': ingredients.map((e) => e.toJson()).toList(),
         'steps': steps.map((e) => e.toJson()).toList(),
@@ -586,6 +618,7 @@ class Recipe {
         baseServings: json['baseServings'] is num ? (json['baseServings'] as num).toInt().clamp(1, 100) : 4,
         story: json['story']?.toString() ?? '',
         imageAsset: json['imageAsset']?.toString() ?? '',
+        sourceUrl: json['sourceUrl']?.toString() ?? '',
         isFavorite: json['isFavorite'] == true,
         ingredients: (json['ingredients'] as List?)
                 ?.whereType<Map<String, dynamic>>()
@@ -617,6 +650,9 @@ class Recipe {
     final b = StringBuffer();
     b.writeln('✦ $title ✦');
     b.writeln('From the kitchen of $contributor${originYear != null ? ' (Est. $originYear)' : ''}');
+    if (sourceUrl.isNotEmpty) {
+      b.writeln('Original link ($sourceLabel): $sourceUrl');
+    }
     b.writeln('Serves $targetServings  •  Prep ${formatMinutes(prepMinutes)}  •  Cook ${formatMinutes(cookMinutes)}');
     if (story.isNotEmpty) {
       b.writeln('\n"$story"');

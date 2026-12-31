@@ -267,4 +267,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Create Account'), findsOneWidget);
   });
+
+  test('saveRecipeLink extracts TikTok/FB URLs and auto-creates Have To Try It cookbook', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = CookbookStore();
+    await store.load(userId: 'u-link-test');
+    expect(store.cookbooks, isEmpty);
+
+    final tiktok = await store.saveRecipeLink(
+      rawInput: 'Garlic Butter Noodles https://vm.tiktok.com/ZM12345/ so good!',
+      title: 'Garlic Butter Noodles',
+    );
+    expect(tiktok, isNotNull);
+    expect(tiktok!.sourceUrl, 'https://vm.tiktok.com/ZM12345/');
+    expect(tiktok.sourceLabel, 'TikTok');
+    expect(store.cookbooks.length, 1);
+    expect(store.cookbooks.first.name, 'Have To Try It');
+
+    final fb = await store.saveRecipeLink(
+      rawInput: 'https://www.facebook.com/share/v/abc123/',
+    );
+    expect(fb, isNotNull);
+    expect(fb!.sourceLabel, 'Facebook');
+    expect(store.cookbooks.length, 1); // reuses existing "Have To Try It"
+    expect(store.allRecipes.length, 2);
+  });
 }

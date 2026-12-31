@@ -886,6 +886,76 @@ class CookbookStore extends ChangeNotifier {
     return copy;
   }
 
+  static const String kHaveToTryCookbookName = 'Have To Try It';
+
+  /// Finds the user's "Have To Try It" cookbook or creates it automatically.
+  Future<Cookbook> ensureHaveToTryCookbook() async {
+    for (final c in cookbooks) {
+      if (c.name.trim().toLowerCase() == kHaveToTryCookbookName.toLowerCase()) {
+        return c;
+      }
+    }
+    return createCookbook(
+      name: kHaveToTryCookbookName,
+      description: 'Saved recipe links from TikTok, Facebook, Instagram & the web',
+      accentColorValue: 0xFFC08D3B,
+    );
+  }
+
+  /// Saves a food recipe link (TikTok, Facebook, Instagram, YouTube, or blog)
+  /// directly into the chosen cookbook (defaulting to "Have To Try It").
+  Future<Recipe?> saveRecipeLink({
+    required String rawInput,
+    String? title,
+    String? note,
+    String? cookbookId,
+    String? category,
+  }) async {
+    final url = Recipe.extractFirstUrl(rawInput);
+    if (url.isEmpty) return null;
+
+    Cookbook targetBook;
+    final requested = cookbookId != null ? cookbookById(cookbookId) : null;
+    if (requested != null) {
+      targetBook = requested;
+    } else {
+      targetBook = await ensureHaveToTryCookbook();
+    }
+
+    final platform = Recipe.detectSourcePlatform(url);
+    final leftoverText = rawInput.replaceAll(url, '').replaceAll(RegExp(r'\s+'), ' ').trim();
+    final chosenTitle = (title?.trim().isNotEmpty ?? false)
+        ? title!.trim()
+        : (leftoverText.isNotEmpty && leftoverText.length <= 72
+            ? leftoverText
+            : '$platform Recipe to Try');
+
+    final recipe = Recipe(
+      id: '',
+      cookbookId: targetBook.id,
+      title: chosenTitle,
+      subtitle: 'Saved from $platform',
+      contributor: platform,
+      category: category ?? 'Mains',
+      prepMinutes: 0,
+      cookMinutes: 0,
+      baseServings: 4,
+      story: (note?.trim().isNotEmpty ?? false)
+          ? note!.trim()
+          : (leftoverText.isNotEmpty && leftoverText != chosenTitle ? leftoverText : ''),
+      sourceUrl: url,
+      occasionTags: const ['To Try'],
+      ingredients: const [],
+      steps: const [],
+      createdAt: DateTime.now(),
+    );
+
+    final saved = await saveRecipe(recipe);
+    _activeCookbookId = targetBook.id;
+    notifyListeners();
+    return saved;
+  }
+
   // --- Filters ---
   void setSearchQuery(String query) {
     _searchQuery = query;

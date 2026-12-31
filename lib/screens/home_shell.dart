@@ -445,6 +445,22 @@ class _CookbookTabState extends State<_CookbookTab> {
                         label: const Text('Create Your First Cookbook'),
                       ),
                       OutlinedButton.icon(
+                        onPressed: () async {
+                          final saved = await showSaveRecipeLinkSheet(context, store);
+                          if (saved != null && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Saved "${saved.title}" to ${store.cookbookById(saved.cookbookId)?.name ?? 'Have To Try It'}!',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                        label: const Text('Save Recipe Link'),
+                      ),
+                      OutlinedButton.icon(
                         onPressed: () => showJoinByInviteDialog(context, store),
                         icon: const Icon(Icons.key_rounded, size: 18),
                         label: const Text('Join with Invite Code'),
@@ -514,6 +530,29 @@ class _CookbookTabState extends State<_CookbookTab> {
                             ],
                           ),
                         ),
+                        IconButton.filledTonal(
+                          style: IconButton.styleFrom(
+                            backgroundColor: HearthColors.parchment,
+                          ),
+                          tooltip: 'Save Link (TikTok / FB / Web)',
+                          onPressed: () async {
+                            final saved = await showSaveRecipeLinkSheet(context, store);
+                            if (saved != null && context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Saved "${saved.title}" to ${store.cookbookById(saved.cookbookId)?.name ?? 'Have To Try It'}!',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(
+                            Icons.bookmark_add_outlined,
+                            color: HearthColors.walnut,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
                         IconButton.filledTonal(
                           style: IconButton.styleFrom(
                             backgroundColor: store.favoritesOnly
@@ -2118,6 +2157,20 @@ class _FamilyHubTab extends StatelessWidget {
               ),
               child: Column(
                 children: [
+                  ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                      child: Icon(
+                        Icons.bookmark_add_outlined,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    title: const Text('Save Recipe Link (TikTok / FB / Web)'),
+                    subtitle: const Text('Drop any food link straight into Have To Try It'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => showSaveRecipeLinkSheet(context, store),
+                  ),
+                  const Divider(height: 1, indent: 68),
                   ListTile(
                     leading: const CircleAvatar(
                       backgroundColor: HearthColors.goldTint,

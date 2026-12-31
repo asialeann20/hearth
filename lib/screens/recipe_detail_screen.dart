@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/recipe.dart';
 import '../state/cookbook_store.dart';
 import '../theme/hearth_theme.dart';
@@ -779,6 +780,97 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
                                   fontSize: 15.5,
                                   color: HearthColors.espresso,
                                 ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      // Saved Social / Web Recipe Link Card
+                      if (recipe.hasSourceLink) ...[
+                        const SizedBox(height: 18),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.secondaryContainer,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: Theme.of(context).colorScheme.secondary.withValues(alpha: 0.28),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.play_circle_outline_rounded,
+                                    size: 18,
+                                    color: Theme.of(context).colorScheme.secondary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'SAVED FROM ${recipe.sourceLabel.toUpperCase()}',
+                                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                          color: Theme.of(context).colorScheme.onSecondaryContainer,
+                                          letterSpacing: 1.3,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                recipe.sourceUrl,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  FilledButton.icon(
+                                    onPressed: () async {
+                                      final uri = Uri.tryParse(recipe.sourceUrl);
+                                      if (uri != null) {
+                                        final opened = await launchUrl(
+                                          uri,
+                                          mode: LaunchMode.externalApplication,
+                                        );
+                                        if (!opened && context.mounted) {
+                                          await Clipboard.setData(
+                                            ClipboardData(text: recipe.sourceUrl),
+                                          );
+                                          if (context.mounted) {
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              const SnackBar(
+                                                content: Text('Link copied to clipboard!'),
+                                              ),
+                                            );
+                                          }
+                                        }
+                                      }
+                                    },
+                                    icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                                    label: Text('Open ${recipe.sourceLabel}'),
+                                  ),
+                                  OutlinedButton.icon(
+                                    onPressed: () async {
+                                      await Clipboard.setData(
+                                        ClipboardData(text: recipe.sourceUrl),
+                                      );
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('Original link copied!')),
+                                        );
+                                      }
+                                    },
+                                    icon: const Icon(Icons.copy_rounded, size: 16),
+                                    label: const Text('Copy Link'),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

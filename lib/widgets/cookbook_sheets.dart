@@ -696,3 +696,222 @@ Future<bool> showJoinByInviteDialog(
 
   return joined == true;
 }
+
+/// Bottom sheet for saving a recipe link from TikTok, Facebook, Instagram,
+/// YouTube, Pinterest, or any website directly into "Have To Try It"
+/// (creating the cookbook automatically if needed).
+Future<Recipe?> showSaveRecipeLinkSheet(
+  BuildContext context,
+  CookbookStore store, {
+  String initialUrl = '',
+}) async {
+  final urlCtrl = TextEditingController(text: initialUrl);
+  final titleCtrl = TextEditingController();
+  final noteCtrl = TextEditingController();
+  String? selectedBookId;
+  for (final c in store.cookbooks) {
+    if (c.name.trim().toLowerCase() == CookbookStore.kHaveToTryCookbookName.toLowerCase()) {
+      selectedBookId = c.id;
+      break;
+    }
+  }
+  String? error;
+  bool saving = false;
+
+  return showModalBottomSheet<Recipe>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheetContext) => StatefulBuilder(
+      builder: (context, setModalState) {
+        final detectedUrl = Recipe.extractFirstUrl(urlCtrl.text);
+        final platform = detectedUrl.isNotEmpty
+            ? Recipe.detectSourcePlatform(detectedUrl)
+            : '';
+
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            16,
+            20,
+            MediaQuery.viewInsetsOf(context).bottom + 24,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: HearthColors.divider,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    CircleAvatar(
+                      backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                      child: Icon(
+                        Icons.bookmark_add_outlined,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Save Recipe Link',
+                            style: Theme.of(context).textTheme.headlineMedium,
+                          ),
+                          Text(
+                            'TikTok, Facebook, Instagram, YouTube, or any blog',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: urlCtrl,
+                  autofocus: initialUrl.isEmpty,
+                  maxLines: 2,
+                  minLines: 1,
+                  decoration: InputDecoration(
+                    labelText: 'Paste Link or Share Text *',
+                    hintText: 'https://www.tiktok.com/... or Facebook link',
+                    errorText: error,
+                    suffixIcon: TextButton(
+                      onPressed: () async {
+                        final data = await Clipboard.getData(Clipboard.kTextPlain);
+                        if (data?.text != null && data!.text!.trim().isNotEmpty) {
+                          setModalState(() {
+                            urlCtrl.text = data.text!.trim();
+                            error = null;
+                          });
+                        }
+                      },
+                      child: const Text('Paste'),
+                    ),
+                  ),
+                  onChanged: (_) => setModalState(() => error = null),
+                ),
+                if (platform.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.secondaryContainer,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.link_rounded,
+                          size: 14,
+                          color: Theme.of(context).colorScheme.secondary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Detected: $platform',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Theme.of(context).colorScheme.onSecondaryContainer,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Recipe Name (optional)',
+                    hintText: 'e.g., Marry Me Chicken Pasta',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: noteCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Quick Note (optional)',
+                    hintText: 'e.g., Swap heavy cream for half & half',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String?>(
+                  initialValue: selectedBookId,
+                  decoration: const InputDecoration(
+                    labelText: 'Save to Cookbook',
+                    prefixIcon: Icon(Icons.menu_book_outlined, color: HearthColors.taupe),
+                  ),
+                  items: [
+                    if (!store.cookbooks.any((c) =>
+                        c.name.trim().toLowerCase() ==
+                        CookbookStore.kHaveToTryCookbookName.toLowerCase()))
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Have To Try It (auto-create)'),
+                      ),
+                    ...store.cookbooks.map(
+                      (c) => DropdownMenuItem<String?>(
+                        value: c.id,
+                        child: Text(c.name),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) => setModalState(() => selectedBookId = v),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            if (Recipe.extractFirstUrl(urlCtrl.text).isEmpty) {
+                              setModalState(
+                                () => error = 'Please paste a valid link starting with http:// or https://',
+                              );
+                              return;
+                            }
+                            setModalState(() => saving = true);
+                            final saved = await store.saveRecipeLink(
+                              rawInput: urlCtrl.text,
+                              title: titleCtrl.text,
+                              note: noteCtrl.text,
+                              cookbookId: selectedBookId,
+                            );
+                            if (sheetContext.mounted) {
+                              Navigator.pop(sheetContext, saved);
+                            }
+                          },
+                    icon: saving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Icon(Icons.bookmark_added_rounded, size: 19),
+                    label: Text(saving ? 'Saving…' : 'Save to Cookbook'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}

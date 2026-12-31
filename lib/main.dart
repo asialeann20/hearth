@@ -76,8 +76,34 @@ class _HearthAppState extends State<HearthApp> {
     _bootstrap();
   }
 
+  String? _pendingSaveLinkUrl;
+
   void _captureIncomingLink(Uri uri) {
     final full = uri.toString();
+
+    // iOS Shortcut / Share Sheet integration: kinrecipe://save?url=https://...
+    if (uri.scheme.toLowerCase() == 'kinrecipe' && uri.host.toLowerCase() == 'save') {
+      final rawUrl = uri.queryParameters['url'] ?? '';
+      final extracted = Recipe.extractFirstUrl(rawUrl);
+      if (extracted.isNotEmpty) {
+        final rawTitle = uri.queryParameters['title'];
+        if (_authService.currentUser != null && _store.isLoaded) {
+          _store.saveRecipeLink(rawInput: extracted, title: rawTitle).then((saved) {
+            if (saved != null) {
+              _messengerKey.currentState?.showSnackBar(
+                SnackBar(
+                  content: Text('Saved "${saved.title}" to Have To Try It!'),
+                ),
+              );
+            }
+          });
+        } else {
+          _pendingSaveLinkUrl = extracted;
+        }
+      }
+      return;
+    }
+
     final inviteCode = CookbookStore.extractInviteCode(full);
     if (inviteCode.isNotEmpty) {
       if (_authService.currentUser != null && _store.isLoaded) {
@@ -142,6 +168,17 @@ class _HearthAppState extends State<HearthApp> {
       } else {
         _messengerKey.currentState?.showSnackBar(
           SnackBar(content: Text('Invite code $invite was not found.')),
+        );
+      }
+    }
+
+    final pendingLink = _pendingSaveLinkUrl;
+    if (pendingLink != null && pendingLink.isNotEmpty) {
+      _pendingSaveLinkUrl = null;
+      final saved = await _store.saveRecipeLink(rawInput: pendingLink);
+      if (saved != null) {
+        _messengerKey.currentState?.showSnackBar(
+          SnackBar(content: Text('Saved "${saved.title}" to Have To Try It!')),
         );
       }
     }
