@@ -14,7 +14,7 @@ import 'theme/hearth_theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   bool firebaseReady = false;
-  if (kIsWeb) {
+  if (kIsWeb || defaultTargetPlatform == TargetPlatform.iOS) {
     try {
       await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
       firebaseReady = true;

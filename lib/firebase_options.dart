@@ -9,10 +9,11 @@ class DefaultFirebaseOptions {
     }
     switch (defaultTargetPlatform) {
       case TargetPlatform.iOS:
+        return ios;
       case TargetPlatform.macOS:
         throw UnsupportedError(
-          'iOS/macOS Firebase options are not registered yet. '
-          'Add an iOS app in Firebase Console and run `flutterfire configure`.',
+          'macOS Firebase options are not registered yet. '
+          'Add a macOS app in Firebase Console and run `flutterfire configure`.',
         );
       case TargetPlatform.android:
         throw UnsupportedError(
@@ -34,5 +35,15 @@ class DefaultFirebaseOptions {
     authDomain: 'kin-family-recipes.firebaseapp.com',
     storageBucket: 'kin-family-recipes.firebasestorage.app',
     measurementId: 'G-2XYSKN3KNN',
+  );
+
+  static const FirebaseOptions ios = FirebaseOptions(
+    apiKey: 'AIzaSyCthxkXBN4ilcZ9tgx5gqla3L7y1J3iQaA',
+    appId: '1:115451179741:ios:2949229b342f8639c1e134',
+    messagingSenderId: '115451179741',
+    projectId: 'kin-family-recipes',
+    storageBucket: 'kin-family-recipes.firebasestorage.app',
+    iosClientId: '115451179741-8f5s8noln3etdkhl1q4m64qjfd1lj2b1.apps.googleusercontent.com',
+    iosBundleId: 'com.asialeann20.kin',
   );
 }
