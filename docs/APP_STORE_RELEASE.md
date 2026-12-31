@@ -16,13 +16,14 @@ Everything you need to copy-paste when taking **Kin** from **TestFlight** to the
 - **Keywords (100 chars max):** `family,recipes,cookbook,heirloom,meal planner,grocery list,cooking,kitchen,share`
 
 ### Promotional Text (170 chars)
-> Save family heirlooms, snap photos from your kitchen, cook hands-free with timers, and share private cookbooks with invite codes—optimized for iPhone & iPhone Duo.
+> Save family heirlooms and social recipe links, cook hands-free with timers, share private cookbooks with invite codes, and customize colors, fonts, & dark mode.
 
 ### Description
 > **Kin** is a warm, private home for your family's favorite recipes.
 >
-> **Keep every dish and story**
+> **Keep every dish, link, and story**
 > • Organize recipes across multiple cookbooks (Sunday Dinners, Grandma's Baking, Holiday Classics, and more).
+> • Save recipe links from TikTok, Facebook, Instagram, YouTube, Pinterest, or the web straight into your "Have To Try It" cookbook.
 > • Snap real photos from your camera or photo library, synced across your devices.
 > • Preserve family stories, origin years, tips, and ingredient notes right beside the recipe.
 >
@@ -31,11 +32,11 @@ Everything you need to copy-paste when taking **Kin** from **TestFlight** to the
 > • Share a cookbook anytime with a private `KIN-XXXX-XXXX` invite code or clickable link.
 > • Print heirloom recipe cards or export a JSON backup anytime.
 >
-> **Built for real cooking—and iPhone Duo**
+> **Make it yours & cook hands-free**
+> • Customize Kin in **Kitchen Studio** with 8 color palettes, 6 paper moods (including Midnight Dark Mode), 4 font styles, 3 corner shapes, and 3 Cookbook layouts.
 > • Scale servings smoothly with clean kitchen fractions.
-> • Step-by-step Cook Mode with built-in timers and a sticky side-by-side ingredients pane on iPhone Duo (unfolded) and iPad.
+> • Step-by-step Cook Mode with built-in timers and a sticky side-by-side ingredients pane on wide screens.
 > • Weekly Meal Planner and auto-merged Grocery List by aisle.
-> • Personalize Kin with 6 warm color palettes synced to your account.
 
 ## 2. App Privacy Nutrition Labels
 
@@ -48,11 +49,12 @@ In **App Store Connect → App Privacy**, declare:
 ## 3. App Review Notes (Important!)
 
 Paste into **App Review Information → Notes**:
-> Kin starts completely empty for every new user for privacy. To test recipe sharing:
-> 1. Sign in with Sign in with Apple or create an account with Email.
-> 2. Tap "+ New Cookbook" to create a cookbook, then add a recipe (with optional camera/library photo).
-> 3. Copy the cookbook's KIN-XXXX-XXXX invite code to test joining from a second account.
-> 4. Account deletion is available inside Family → Privacy & Account → Delete Account.
+> Kin starts completely empty for every new user for privacy. To test recipe sharing and customization:
+> 1. Sign in with Sign in with Apple, Google, or create an account with Email.
+> 2. Tap "Create Your First Cookbook" to make a cookbook, then add a recipe (with optional photo) or tap "Save Recipe Link" to drop a food link into "Have To Try It".
+> 3. Copy the cookbook's KIN-XXXX-XXXX invite code from the Family tab to test joining from a second account.
+> 4. Tap the Settings gear icon (top right of Cookbook or Family) to open Kitchen Studio for themes, dark mode, fonts, and layouts.
+> 5. Account deletion is available inside Settings & Style (gear icon) → Privacy & Data → Delete Account.
 
 ## 4. Required Screenshot Sizes (2026 / 2027)
 
@@ -63,14 +65,15 @@ Paste into **App Review Information → Notes**:
 
 ## 5. Pre-Submission Checklist
 
-- [x] In-app **Account Deletion** implemented (Guideline 5.1.1(v))
+- [x] In-app **Account Deletion** implemented (Guideline 5.1.1(v)) — inside **Settings & Style → Privacy & Data → Delete Account**
 - [x] Hosted **Privacy Policy** live at `https://asialeann20.github.io/hearth/privacy.html`
 - [x] Camera & Photo Library usage descriptions added to `Info.plist`
 - [x] `ITSAppUsesNonExemptEncryption = false` set in `Info.plist`
 - [x] **Sign in with Apple** entitlement + **Associated Domains** (`applinks:asialeann20.github.io`) configured in `Runner.entitlements`
 - [x] `web/.well-known/apple-app-site-association` added with `P5NHUDHW53.com.asialeann20.kin`
-- [ ] In **Apple Developer → Identifiers → `com.asialeann20.kin`**, verify **Sign in with Apple** and **Associated Domains** are checked and saved
-- [ ] In **Firebase Console → Authentication → Sign-in method**, toggle **Apple** ON
+- [x] In **Apple Developer → Identifiers → `com.asialeann20.kin`**, **Sign in with Apple** and **Associated Domains** enabled
+- [x] In **Firebase Console → Authentication → Sign-in method**, **Apple**, **Google**, and **Email/Password** enabled
 - [x] Recipe photos compress and sync directly inside Cloud Firestore (100% free Spark plan — no Blaze billing needed)
-- [ ] In **Firebase Console → Firestore → Rules**, make sure `firestore.rules` is published
+- [x] In **Firebase Console → Firestore → Rules**, `firestore.rules` published
+- [x] **Kin v1.3.0 (Build 18)** uploaded to TestFlight (`1dc1c07b-b5f6-4769-b128-7032d54dc1bc`)
 - [ ] Before **April 2027**, switch the GitHub Actions runner to `xcode-27` (iOS 27 SDK) to satisfy Apple's April 2027 SDK requirement and unlock full edge-to-edge iPhone Duo canvas
