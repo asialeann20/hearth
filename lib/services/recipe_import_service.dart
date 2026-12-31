@@ -70,8 +70,12 @@ abstract final class RecipeImportService {
     final platform = Recipe.detectSourcePlatform(url);
     final lower = url.toLowerCase();
 
-    // 1. TikTok public oEmbed (returns exact caption/title + creator + thumbnail!)
+    // 1. TikTok full page JSON (__UNIVERSAL_DATA_FOR_REHYDRATION__) + free WebVTT
+    //    spoken audio transcript! (Falls back to public oEmbed if blocked.)
     if (lower.contains('tiktok.com')) {
+      final tikTokData = await _fetchTikTokFull(httpClient, url);
+      if (tikTokData != null) return tikTokData;
+
       try {
         final oembedUrl = Uri.parse(
           'https://www.tiktok.com/oembed?url=${Uri.encodeComponent(url)}',
@@ -85,29 +89,27 @@ abstract final class RecipeImportService {
             final rawTitle = _decodeHtmlEntities(json['title']?.toString() ?? '').trim();
             final author = json['author_name']?.toString().trim() ?? '';
             final thumb = json['thumbnail_url']?.toString().trim() ?? '';
-
-            // Parse the caption in case ingredients/steps are written right in it!
-            final parsed = parseRecipeText(rawTitle);
-            final cleanTitle = _cleanSocialTitle(rawTitle);
-            final foundDetails = parsed.hasRecipeDetails;
-
-            return ImportedRecipeData(
-              title: cleanTitle.isNotEmpty ? cleanTitle : 'TikTok Recipe to Try',
-              contributor: author.isNotEmpty ? '@$author' : 'TikTok',
-              imageAsset: thumb,
-              sourceUrl: url,
-              platform: platform,
-              prepMinutes: parsed.prepMinutes,
-              cookMinutes: parsed.cookMinutes,
-              baseServings: parsed.baseServings,
-              story: rawTitle.length > cleanTitle.length ? rawTitle : '',
-              ingredients: parsed.ingredients,
-              steps: parsed.steps,
-              fetchedMetadata: true,
-              message: foundDetails
-                  ? 'Grabbed photo, title, ${parsed.ingredients.length} ingredients & ${parsed.steps.length} steps from TikTok!'
-                  : 'Got title & photo from TikTok! Paste the video caption (or tap the keyboard mic 🎤) below to pull out ingredients & steps.',
-            );
+            if (rawTitle.isNotEmpty || thumb.isNotEmpty) {
+              final parsed = parseRecipeText(rawTitle);
+              final cleanTitle = _cleanSocialTitle(rawTitle);
+              return ImportedRecipeData(
+                title: cleanTitle.isNotEmpty ? cleanTitle : 'TikTok Recipe to Try',
+                contributor: author.isNotEmpty ? '@$author' : 'TikTok',
+                imageAsset: thumb,
+                sourceUrl: url,
+                platform: platform,
+                prepMinutes: parsed.prepMinutes,
+                cookMinutes: parsed.cookMinutes,
+                baseServings: parsed.baseServings,
+                story: rawTitle.length > cleanTitle.length ? rawTitle : '',
+                ingredients: parsed.ingredients,
+                steps: parsed.steps,
+                fetchedMetadata: true,
+                message: parsed.hasRecipeDetails
+                    ? 'Grabbed photo, title, ${parsed.ingredients.length} ingredients & ${parsed.steps.length} steps from TikTok!'
+                    : 'Got title & photo from TikTok! Paste the video caption (or tap the mic 🎤) below to pull out ingredients & steps.',
+              );
+            }
           }
         }
       } catch (_) {}
@@ -115,8 +117,9 @@ abstract final class RecipeImportService {
         sourceUrl: url,
         platform: platform,
         contributor: 'TikTok',
-        message:
-            'TikTok blocked auto-reading this link. Paste the video caption (or tap the mic 🎤) below and Kin will sort the ingredients & steps!',
+        message: kIsWeb
+            ? 'TikTok blocks direct reading in web browsers. Try this link in the iPhone app, or paste the caption below!'
+            : 'TikTok blocked auto-reading this link. Paste the video caption (or tap the mic 🎤) below and Kin will sort the ingredients & steps!',
       );
     }
 
@@ -738,5 +741,322 @@ abstract final class RecipeImportService {
         .replaceAll('&frac12;', '½')
         .replaceAll('&frac14;', '¼')
         .replaceAll('&frac34;', '¾');
+  }
+
+  static const _desktopHeaders = {
+    'User-Agent':
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+  };
+
+  /// Fetches full TikTok video data (caption, inline ingredients, creator, cover
+  /// photo, and free ASR WebVTT spoken-audio transcript). Returns null if blocked.
+  static Future<ImportedRecipeData?> _fetchTikTokFull(
+    http.Client httpClient,
+    String url,
+  ) async {
+    if (kIsWeb) return null; // Browser CORS blocks direct TikTok HTML fetches.
+    try {
+      final res = await httpClient
+          .get(Uri.parse(url), headers: _desktopHeaders)
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+
+      final parsedPair = parseTikTokHtml(res.body, sourceUrl: url);
+      if (parsedPair == null) return null;
+
+      var data = parsedPair.data;
+      final vttUrl = parsedPair.vttUrl;
+
+      // Download free TikTok auto-captions (spoken audio transcript!) if available.
+      String transcript = '';
+      if (vttUrl.isNotEmpty) {
+        try {
+          final vttRes = await httpClient
+              .get(Uri.parse(vttUrl), headers: _desktopHeaders)
+              .timeout(const Duration(seconds: 8));
+          if (vttRes.statusCode >= 200 && vttRes.statusCode < 300) {
+            transcript = parseWebVtt(vttRes.body);
+          }
+        } catch (_) {}
+      }
+
+      if (transcript.isNotEmpty) {
+        final audioSteps = _transcriptToSteps(transcript);
+        final finalSteps = data.steps.isNotEmpty ? data.steps : audioSteps;
+        final finalStory = data.story.isNotEmpty
+            ? data.story
+            : (data.ingredients.isEmpty ? transcript : '');
+
+        data = ImportedRecipeData(
+          title: data.title,
+          contributor: data.contributor,
+          imageAsset: data.imageAsset,
+          sourceUrl: data.sourceUrl,
+          platform: data.platform,
+          prepMinutes: data.prepMinutes,
+          cookMinutes: data.cookMinutes,
+          baseServings: data.baseServings,
+          story: finalStory,
+          ingredients: data.ingredients,
+          steps: finalSteps,
+          fetchedMetadata: true,
+          message: data.ingredients.isNotEmpty
+              ? 'Grabbed photo, ${data.ingredients.length} ingredients & ${finalSteps.length} steps from TikTok (caption + audio)!'
+              : 'Got photo, title & spoken audio transcript from TikTok (${finalSteps.length} steps)!',
+        );
+      }
+
+      return data;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Parses TikTok's `__UNIVERSAL_DATA_FOR_REHYDRATION__` script block.
+  static ({ImportedRecipeData data, String vttUrl})? parseTikTokHtml(
+    String html, {
+    required String sourceUrl,
+  }) {
+    final m = RegExp(
+      r'<script[^>]*id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)</script>',
+      caseSensitive: false,
+    ).firstMatch(html);
+    if (m == null) return null;
+
+    try {
+      final root = jsonDecode(m.group(1) ?? '');
+      if (root is! Map<String, dynamic>) return null;
+      final scope = root['__DEFAULT_SCOPE__'];
+      if (scope is! Map<String, dynamic>) return null;
+      final detail = scope['webapp.video-detail'];
+      if (detail is! Map<String, dynamic>) return null;
+      final item = detail['itemInfo']?['itemStruct'];
+      if (item is! Map<String, dynamic>) return null;
+
+      final desc = _decodeHtmlEntities(item['desc']?.toString() ?? '').trim();
+      final authorMap = item['author'] as Map<String, dynamic>?;
+      final uniqueId = authorMap?['uniqueId']?.toString().trim() ?? '';
+      final nickname = authorMap?['nickname']?.toString().trim() ?? '';
+      final contributor = uniqueId.isNotEmpty
+          ? '@$uniqueId'
+          : (nickname.isNotEmpty ? nickname : 'TikTok');
+
+      final videoMap = item['video'] as Map<String, dynamic>?;
+      final cover = (videoMap?['cover'] ?? videoMap?['originCover'] ?? '').toString().trim();
+
+      String vttUrl = '';
+      final subs = videoMap?['subtitleInfos'];
+      if (subs is List) {
+        for (final s in subs) {
+          if (s is Map<String, dynamic>) {
+            final lang = s['LanguageCodeName']?.toString().toLowerCase() ?? '';
+            final format = s['Format']?.toString().toLowerCase() ?? '';
+            final u = s['Url']?.toString().trim() ?? '';
+            if (u.isNotEmpty && format.contains('vtt')) {
+              if (lang.contains('eng')) {
+                vttUrl = u;
+                break;
+              }
+              if (vttUrl.isEmpty) vttUrl = u;
+            }
+          }
+        }
+      }
+
+      if (desc.isEmpty && cover.isEmpty) return null;
+
+      // Try inline single-line TikTok caption parser first (handles "Full Ingredient List: 1 lb ..."),
+      // then fall back to multi-line parseRecipeText.
+      final parsedInline = parseInlineRecipeCaption(desc);
+      final parsedLines = parseRecipeText(desc);
+      final best = parsedInline.ingredients.length >= parsedLines.ingredients.length
+          ? parsedInline
+          : parsedLines;
+
+      final title = best.title.isNotEmpty
+          ? best.title
+          : _cleanSocialTitle(desc);
+
+      final data = ImportedRecipeData(
+        title: title.isNotEmpty ? title : 'TikTok Recipe to Try',
+        contributor: contributor,
+        imageAsset: cover,
+        sourceUrl: sourceUrl,
+        platform: 'TikTok',
+        prepMinutes: best.prepMinutes,
+        cookMinutes: best.cookMinutes,
+        baseServings: best.baseServings,
+        story: best.story,
+        ingredients: best.ingredients,
+        steps: best.steps,
+        fetchedMetadata: true,
+        message: best.hasRecipeDetails
+            ? 'Grabbed photo, ${best.ingredients.length} ingredients & ${best.steps.length} steps from TikTok!'
+            : 'Got title & photo from TikTok! Paste the video caption or check the spoken transcript below.',
+      );
+
+      return (data: data, vttUrl: vttUrl);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Splits single-line social captions (very common on TikTok/IG where newlines
+  /// get collapsed to spaces!) such as:
+  /// `Classic Beef Rotel Dip ... Full Ingredient List: 1 lb beef 8 oz cream cheese ... Recipe tips: ...`
+  static ImportedRecipeData parseInlineRecipeCaption(String raw) {
+    final normalized = raw
+        .replaceAll('\r', ' ')
+        .replaceAll('\n', ' ')
+        .replaceAll(RegExp(r'#[A-Za-z0-9_]+'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (normalized.isEmpty) return const ImportedRecipeData();
+
+    // Extract title from beginning (before first emoji/punctuation/header phrase)
+    final headerRegex = RegExp(
+      r'\b(?:full\s+ingredient\s+list|ingredient\s+list|ingredients?|what\s+you(?:\x27|’)?ll\s+need|what\s+you\s+need)\s*:',
+      caseSensitive: false,
+    );
+    final headerMatch = headerRegex.firstMatch(normalized);
+    if (headerMatch == null) {
+      return const ImportedRecipeData();
+    }
+
+    final intro = normalized.substring(0, headerMatch.start).trim();
+    final title = _extractShortTitleFromIntro(intro);
+
+    final afterHeader = normalized.substring(headerMatch.end).trim();
+
+    // Separate trailing "Recipe tips:" / "Tips:" / "Instructions:" / "Directions:" / "Notes:"
+    final tailRegex = RegExp(
+      r'\b(?:recipe\s+tips?|tips?|notes?|directions?|instructions?|steps?|method)\s*:',
+      caseSensitive: false,
+    );
+    final tailMatch = tailRegex.firstMatch(afterHeader);
+
+    final ingBlob = tailMatch != null
+        ? afterHeader.substring(0, tailMatch.start).trim()
+        : afterHeader;
+    final tailBlob = tailMatch != null
+        ? afterHeader.substring(tailMatch.end).trim()
+        : '';
+
+    final ingredients = _splitInlineIngredients(ingBlob);
+    String story = '';
+    final steps = <RecipeStep>[];
+    if (tailBlob.isNotEmpty) {
+      final tailLabel = tailMatch!.group(0)!.toLowerCase();
+      if (tailLabel.contains('direction') ||
+          tailLabel.contains('instruction') ||
+          tailLabel.contains('step') ||
+          tailLabel.contains('method')) {
+        steps.addAll(_transcriptToSteps(tailBlob));
+      } else {
+        story = tailBlob;
+      }
+    }
+
+    return ImportedRecipeData(
+      title: title,
+      story: story,
+      ingredients: ingredients,
+      steps: steps,
+      message: ingredients.isNotEmpty
+          ? 'Found ${ingredients.length} ingredients!'
+          : '',
+    );
+  }
+
+  static String _extractShortTitleFromIntro(String intro) {
+    if (intro.isEmpty) return '';
+    // Cut at the first sentence end or emoji burst if there's a longer intro blurb.
+    final splitMatch = RegExp(r'([!.?]|[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}])', unicode: true)
+        .firstMatch(intro);
+    final candidate = splitMatch != null
+        ? intro.substring(0, splitMatch.start).trim()
+        : intro;
+    if (candidate.isNotEmpty && candidate.length <= 64) return candidate;
+    return intro.length <= 64 ? intro : '${intro.substring(0, 61).trim()}…';
+  }
+
+  static List<Ingredient> _splitInlineIngredients(String blob) {
+    if (blob.isEmpty) return const [];
+    // Insert a delimiter before each new ingredient quantity + kitchen unit/size
+    // (avoid splitting "2 10 oz rotel tomato cans" between "2" and "10 oz").
+    final boundaryRegex = RegExp(
+      r'\s+(?=(?:\d+(?:\s*[-–/]\s*\d+)?|[⅛¼⅓½⅔¾⅞])\s+(?:lbs?|pounds?|oz|ounces?|cups?|tbsp|tablespoons?|tsp|teaspoons?|g|grams?|kg|ml|cloves?|cans?|jars?|pkg|packages?|packets?|pinch(?:es)?|dash(?:es)?|slices?|bunches?|sprigs?|sticks?|heads?|stalks?|medium|large|small|jalape\w*|whole|fresh|red|green|yellow|white|black|\d+\s*(?:oz|ounce|lb|g|ml))\b)',
+      caseSensitive: false,
+    );
+
+    final parts = blob
+        .split(boundaryRegex)
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+
+    final out = <Ingredient>[];
+    for (var i = 0; i < parts.length; i++) {
+      // Skip stray tiny tokens like "2" that preceded "10 oz ..."
+      if (RegExp(r'^\d+$').hasMatch(parts[i]) && i + 1 < parts.length) {
+        parts[i + 1] = '${parts[i]} ${parts[i + 1]}';
+        continue;
+      }
+      out.add(parseIngredientLine(parts[i], id: 'tt-ing-${out.length}'));
+    }
+    return out;
+  }
+
+  /// Strips WebVTT timestamps/headers and returns clean spoken text.
+  static String parseWebVtt(String rawVtt) {
+    final lines = rawVtt
+        .replaceAll('\r', '')
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .where((l) => !l.startsWith('WEBVTT'))
+        .where((l) => !l.startsWith('NOTE'))
+        .where((l) => !l.contains('-->'))
+        .where((l) => !RegExp(r'^\d+$').hasMatch(l))
+        .toList();
+
+    final joined = lines.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    return _decodeHtmlEntities(joined);
+  }
+
+  static List<RecipeStep> _transcriptToSteps(String transcript) {
+    if (transcript.trim().isEmpty) return const [];
+    final sentences = transcript
+        .split(RegExp(r'(?<=[.!?])\s+'))
+        .map((s) => s.trim())
+        .where((s) => s.length >= 12)
+        .toList();
+    if (sentences.isEmpty) {
+      return [
+        RecipeStep(
+          id: 'aud-step-0',
+          instruction: transcript.trim(),
+          timerMinutes: _detectTimerMinutes(transcript),
+        ),
+      ];
+    }
+
+    // Group sentences into crisp readable step chunks (max ~8 steps).
+    final steps = <RecipeStep>[];
+    final perStep = sentences.length <= 6 ? 1 : (sentences.length / 6).ceil();
+    for (var i = 0; i < sentences.length; i += perStep) {
+      final chunk = sentences.skip(i).take(perStep).join(' ').trim();
+      if (chunk.isEmpty) continue;
+      steps.add(
+        RecipeStep(
+          id: 'aud-step-${steps.length}',
+          instruction: chunk,
+          timerMinutes: _detectTimerMinutes(chunk),
+        ),
+      );
+    }
+    return steps;
   }
 }

@@ -461,5 +461,32 @@ Instructions:
       expect(data.steps.length, 1);
       expect(data.steps.first.timerMinutes, 40);
     });
+
+    test('parseInlineRecipeCaption splits real single-line TikTok Rotel Dip caption & tips', () {
+      const desc =
+          'Classic Beef Rotel Dip 🌶️ 🫑 Rotel dip is one of those things you should expect to see at just about any kind of party or gathering! SO easy to make but 100% a crowd pleaser! Enjoy!  Full Ingredient List:  1 lb ground beef  1 lb hot Italian sausage  8 oz cream cheese  1 cup shredded colby jack cheese  1 lb velveeta cheese  2 10 oz rotel tomato cans  1/2-1 cup evaporated milk  1/2 medium onion diced  1/2 red and green bell pepper diced  1-2 jalapeños diced (seeds removed)  1-2 tsp garlic powder 1-2 tsp onion powder 1-2 tsp black pepper 1-2 tsp smoked paprika  1-2 tsp salt  Recipe tips:  If the dip starts to get too thick add a little more milk to thin the dip out!  #rotel #dip #eatwitzo';
+      final parsed = RecipeImportService.parseInlineRecipeCaption(desc);
+      expect(parsed.title, 'Classic Beef Rotel Dip');
+      expect(parsed.ingredients.length, greaterThanOrEqualTo(14));
+      expect(parsed.ingredients.first.name, 'ground beef');
+      expect(parsed.ingredients.first.unit, 'lb');
+      expect(parsed.story, contains('add a little more milk'));
+    });
+
+    test('parseWebVtt extracts clean spoken transcript without timestamps', () {
+      const vtt = '''
+WEBVTT
+
+00:00:00.000 --> 00:00:01.380
+Let's make something out of nothing.
+
+00:00:01.381 --> 00:00:03.981
+Today we have a classic Rotel dip.
+''';
+      expect(
+        RecipeImportService.parseWebVtt(vtt),
+        "Let's make something out of nothing. Today we have a classic Rotel dip.",
+      );
+    });
   });
 }
