@@ -55,7 +55,7 @@ class Cookbook {
   String get inviteLink =>
       inviteCode.isEmpty
           ? 'https://asialeann20.github.io/hearth/'
-          : 'https://asialeann20.github.io/hearth/#invite=$inviteCode';
+          : 'https://asialeann20.github.io/hearth/?invite=$inviteCode';
 
   Cookbook copyWith({
     String? id,

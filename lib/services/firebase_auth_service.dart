@@ -219,6 +219,30 @@ class FirebaseAuthService extends AuthService {
   }
 
   @override
+  Future<AuthResult> deleteAccount() async {
+    final user = _auth.currentUser;
+    final mapped = _currentUser;
+    if (user == null || mapped == null) {
+      return const AuthResult.error('No account is currently signed in.');
+    }
+    try {
+      await user.delete();
+      _currentUser = null;
+      notifyListeners();
+      return AuthResult.ok(mapped);
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'requires-recent-login') {
+        return const AuthResult.error(
+          'For security, please sign out, sign back in, and then delete your account.',
+        );
+      }
+      return AuthResult.error(_friendlyError(e));
+    } catch (e) {
+      return AuthResult.error('Could not delete account: $e');
+    }
+  }
+
+  @override
   void dispose() {
     _sub?.cancel();
     super.dispose();

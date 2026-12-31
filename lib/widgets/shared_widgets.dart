@@ -1,7 +1,8 @@
+import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import '../theme/hearth_theme.dart';
 
-/// Displays a bundled heirloom photo or a warm editorial placeholder tile.
+/// Displays a cloud URL, inline data URI, bundled photo, or warm monogram tile.
 class RecipePhoto extends StatelessWidget {
   const RecipePhoto({
     super.key,
@@ -19,7 +20,33 @@ class RecipePhoto extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget child;
-    if (imageAsset.isNotEmpty) {
+    if (imageAsset.startsWith('http://') || imageAsset.startsWith('https://')) {
+      child = Image.network(
+        imageAsset,
+        fit: fit,
+        width: double.infinity,
+        height: double.infinity,
+        loadingBuilder: (context, img, progress) =>
+            progress == null ? img : _WarmPlaceholder(title: title),
+        errorBuilder: (context, error, stackTrace) => _WarmPlaceholder(title: title),
+      );
+    } else if (imageAsset.startsWith('data:image/')) {
+      try {
+        final commaIdx = imageAsset.indexOf(',');
+        final bytes = base64Decode(
+          commaIdx >= 0 ? imageAsset.substring(commaIdx + 1) : imageAsset,
+        );
+        child = Image.memory(
+          bytes,
+          fit: fit,
+          width: double.infinity,
+          height: double.infinity,
+          errorBuilder: (context, error, stackTrace) => _WarmPlaceholder(title: title),
+        );
+      } catch (_) {
+        child = _WarmPlaceholder(title: title);
+      }
+    } else if (imageAsset.isNotEmpty) {
       child = Image.asset(
         imageAsset,
         fit: fit,

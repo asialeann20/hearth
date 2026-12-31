@@ -213,183 +213,81 @@ class _CookModeScreenState extends State<CookModeScreen> {
     final steps = widget.recipe.steps;
     final total = steps.length;
     final progress = total == 0 ? 1.0 : (_currentStep + 1) / total;
+    final isDuoUnfolded = MediaQuery.sizeOf(context).width >= 660;
+    final scheme = Theme.of(context).colorScheme;
 
-    return Scaffold(
-      backgroundColor: HearthColors.linen,
-      appBar: AppBar(
-        backgroundColor: HearthColors.linen,
-        leading: IconButton(
-          icon: const Icon(Icons.close_rounded),
-          tooltip: 'Exit Cook Mode',
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'COOK MODE',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: HearthColors.terracotta,
-                    letterSpacing: 1.5,
-                  ),
+    final stepPager = total == 0
+        ? Center(
+            child: Text(
+              'Add directions to start Cook Mode.',
+              style: Theme.of(context).textTheme.bodyLarge,
             ),
-            Text(
-              widget.recipe.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton.icon(
-            onPressed: _showIngredientsSheet,
-            icon: const Icon(Icons.checklist_rounded, size: 19),
-            label: const Text('Ingredients'),
-          ),
-          const SizedBox(width: 6),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Progress bar
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        total == 0 ? 'No steps yet' : 'Step ${_currentStep + 1} of $total',
-                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                              color: HearthColors.walnut,
-                            ),
+          )
+        : PageView.builder(
+            controller: _pageController,
+            itemCount: total,
+            onPageChanged: (idx) => setState(() => _currentStep = idx),
+            itemBuilder: (context, idx) {
+              final step = steps[idx];
+              final isThisTimer = _timerOwnerStep == idx;
+              final displayedSeconds = isThisTimer && _timerTotalSeconds > 0
+                  ? _timerSecondsRemaining
+                  : (step.timerMinutes ?? 0) * 60;
+              final timerActive = isThisTimer && _timerRunning;
+
+              return SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 680),
+                    child: Container(
+                      padding: const EdgeInsets.all(28),
+                      decoration: BoxDecoration(
+                        color: HearthColors.cardCream,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: HearthColors.divider),
+                        boxShadow: HearthTheme.softShadow,
                       ),
-                      if (_timerOwnerStep != null && _timerSecondsRemaining > 0)
-                        InkWell(
-                          onTap: () => _goToStep(_timerOwnerStep!),
-                          borderRadius: BorderRadius.circular(20),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 6),
                             decoration: BoxDecoration(
-                              color: _timerRunning
-                                  ? HearthColors.terracottaTint
-                                  : HearthColors.parchment,
+                              color: scheme.primaryContainer,
                               borderRadius: BorderRadius.circular(20),
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.timer_outlined,
-                                  size: 14,
-                                  color: HearthColors.terracottaDark,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Step ${_timerOwnerStep! + 1}: ${_formatClock(_timerSecondsRemaining)}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: HearthColors.terracottaDark,
-                                  ),
-                                ),
-                              ],
+                            child: Text(
+                              'STEP ${idx + 1}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.4,
+                                color: scheme.onPrimaryContainer,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 6,
-                      backgroundColor: HearthColors.warmSand,
-                      valueColor: const AlwaysStoppedAnimation(HearthColors.terracotta),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // Swipeable step pages
-            Expanded(
-              child: total == 0
-                  ? Center(
-                      child: Text(
-                        'Add directions to start Cook Mode.',
-                        style: Theme.of(context).textTheme.bodyLarge,
-                      ),
-                    )
-                  : PageView.builder(
-                      controller: _pageController,
-                      itemCount: total,
-                      onPageChanged: (idx) => setState(() => _currentStep = idx),
-                      itemBuilder: (context, idx) {
-                        final step = steps[idx];
-                        final isThisTimer = _timerOwnerStep == idx;
-                        final displayedSeconds = isThisTimer && _timerTotalSeconds > 0
-                            ? _timerSecondsRemaining
-                            : (step.timerMinutes ?? 0) * 60;
-                        final timerActive = isThisTimer && _timerRunning;
-
-                        return SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
-                          child: Align(
-                            alignment: Alignment.topCenter,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 680),
-                              child: Container(
-                                padding: const EdgeInsets.all(28),
-                                decoration: BoxDecoration(
-                                  color: HearthColors.cardCream,
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(color: HearthColors.divider),
-                                  boxShadow: HearthTheme.softShadow,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 6),
-                                      decoration: BoxDecoration(
-                                        color: HearthColors.terracottaTint,
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                      child: Text(
-                                        'STEP ${idx + 1}',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 1.4,
-                                          color: HearthColors.terracottaDark,
-                                        ),
-                                      ),
-                                    ),
-                                    if (step.title.isNotEmpty) ...[
-                                      const SizedBox(height: 16),
-                                      Text(
-                                        step.title,
-                                        style: HearthTheme.serifDisplay(
-                                          fontSize: 28,
-                                          color: HearthColors.espresso,
-                                        ),
-                                      ),
-                                    ],
-                                    const SizedBox(height: 18),
-                                    Text(
-                                      step.instruction,
-                                      style: const TextStyle(
-                                        fontSize: 19,
-                                        height: 1.62,
-                                        color: HearthColors.espresso,
-                                      ),
-                                    ),
+                          if (step.title.isNotEmpty) ...[
+                            const SizedBox(height: 16),
+                            Text(
+                              step.title,
+                              style: HearthTheme.serifDisplay(
+                                fontSize: 28,
+                                color: HearthColors.espresso,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 18),
+                          Text(
+                            step.instruction,
+                            style: const TextStyle(
+                              fontSize: 19,
+                              height: 1.62,
+                              color: HearthColors.espresso,
+                            ),
+                          ),
                                     if (step.tip.isNotEmpty) ...[
                                       const SizedBox(height: 22),
                                       Container(
@@ -517,7 +415,191 @@ class _CookModeScreenState extends State<CookModeScreen> {
                           ),
                         );
                       },
+                    );
+
+    final ingredientsPane = Container(
+      width: 268,
+      decoration: const BoxDecoration(
+        color: HearthColors.cardCream,
+        border: Border(right: BorderSide(color: HearthColors.divider)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'INGREDIENTS',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: scheme.primary,
+                        letterSpacing: 1.4,
+                      ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${widget.servings} servings',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              itemCount: widget.recipe.ingredients.length,
+              separatorBuilder: (context, index) => const Divider(height: 1),
+              itemBuilder: (context, i) {
+                final ing = widget.recipe.ingredients[i];
+                final checked = _checkedIngredients.contains(ing.id);
+                return CheckboxListTile(
+                  value: checked,
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  activeColor: scheme.secondary,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(
+                    ing.formatted(scale: _scale),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: checked ? HearthColors.taupe : HearthColors.espresso,
+                      decoration: checked ? TextDecoration.lineThrough : null,
                     ),
+                  ),
+                  onChanged: (val) {
+                    setState(() {
+                      if (val == true) {
+                        _checkedIngredients.add(ing.id);
+                      } else {
+                        _checkedIngredients.remove(ing.id);
+                      }
+                    });
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Scaffold(
+      backgroundColor: HearthColors.linen,
+      appBar: AppBar(
+        backgroundColor: HearthColors.linen,
+        leading: IconButton(
+          icon: const Icon(Icons.close_rounded),
+          tooltip: 'Exit Cook Mode',
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'COOK MODE',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: scheme.primary,
+                    letterSpacing: 1.5,
+                  ),
+            ),
+            Text(
+              widget.recipe.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ],
+        ),
+        actions: [
+          if (!isDuoUnfolded)
+            TextButton.icon(
+              onPressed: _showIngredientsSheet,
+              icon: const Icon(Icons.checklist_rounded, size: 19),
+              label: const Text('Ingredients'),
+            ),
+          const SizedBox(width: 6),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Progress bar
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        total == 0 ? 'No steps yet' : 'Step ${_currentStep + 1} of $total',
+                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                              color: HearthColors.walnut,
+                            ),
+                      ),
+                      if (_timerOwnerStep != null && _timerSecondsRemaining > 0)
+                        InkWell(
+                          onTap: () => _goToStep(_timerOwnerStep!),
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: _timerRunning
+                                  ? scheme.primaryContainer
+                                  : HearthColors.parchment,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.timer_outlined,
+                                  size: 14,
+                                  color: scheme.onPrimaryContainer,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Step ${_timerOwnerStep! + 1}: ${_formatClock(_timerSecondsRemaining)}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: scheme.onPrimaryContainer,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 6,
+                      backgroundColor: HearthColors.warmSand,
+                      valueColor: AlwaysStoppedAnimation(scheme.primary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Body: side-by-side book mode on iPhone Duo unfolded / iPad,
+            // compact swipe deck on regular phone & Duo outer screen.
+            Expanded(
+              child: isDuoUnfolded
+                  ? Row(
+                      children: [
+                        ingredientsPane,
+                        Expanded(child: stepPager),
+                      ],
+                    )
+                  : stepPager,
             ),
 
             // Bottom navigation bar
@@ -543,7 +625,7 @@ class _CookModeScreenState extends State<CookModeScreen> {
                     )
                   else
                     FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: HearthColors.sage),
+                      style: FilledButton.styleFrom(backgroundColor: scheme.secondary),
                       onPressed: () {
                         Navigator.pop(context);
                         ScaffoldMessenger.of(context).showSnackBar(

@@ -1,0 +1,22 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBookMember(bookId) {
+      return isSignedIn()
+        && request.auth.uid in firestore.get(/databases/(default)/documents/cookbooks/$(bookId)).data.memberIds;
+    }
+
+    // Recipe photos live under cookbooks/{bookId}/recipes/{fileName}.
+    // Only members of that cookbook can view or upload photos.
+    match /cookbooks/{bookId}/recipes/{fileName} {
+      allow read: if isBookMember(bookId);
+      allow write: if isBookMember(bookId)
+        && request.resource.size < 8 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+  }
+}

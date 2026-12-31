@@ -16,11 +16,13 @@ class HomeShell extends StatefulWidget {
     required this.store,
     required this.currentUser,
     required this.onSignOut,
+    this.onDeleteAccount,
   });
 
   final CookbookStore store;
   final UserAccount currentUser;
   final Future<void> Function() onSignOut;
+  final Future<String?> Function()? onDeleteAccount;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -51,6 +53,7 @@ class _HomeShellState extends State<HomeShell> {
         builder: (_) => RecipeEditorScreen(
           cookbooks: widget.store.cookbooks,
           initialCookbookId: widget.store.defaultTargetCookbookId,
+          useCloud: widget.store.useCloud,
         ),
       ),
     );
@@ -68,10 +71,13 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    final primaryColor = Theme.of(context).colorScheme.primary;
     return ListenableBuilder(
       listenable: widget.store,
       builder: (context, _) {
-        final isWide = MediaQuery.sizeOf(context).width >= 820;
+        // Adapts seamlessly on iPhone Duo unfolded inner display (669pt+ portrait,
+        // 951pt+ landscape) and iPad, while staying compact on 5.4" outer screen.
+        final isWide = MediaQuery.sizeOf(context).width >= 660;
         final pages = [
           _CookbookTab(
             store: widget.store,
@@ -87,6 +93,7 @@ class _HomeShellState extends State<HomeShell> {
             store: widget.store,
             currentUser: widget.currentUser,
             onSignOut: widget.onSignOut,
+            onDeleteAccount: widget.onDeleteAccount,
             onOpenRecipe: _openRecipe,
             onOpenCookbook: (cookbookId) {
               widget.store.setActiveCookbook(cookbookId);
@@ -102,76 +109,84 @@ class _HomeShellState extends State<HomeShell> {
           return Scaffold(
             body: Row(
               children: [
-                NavigationRail(
-                  selectedIndex: _tabIndex,
-                  onDestinationSelected: (i) => setState(() => _tabIndex = i),
-                  labelType: NavigationRailLabelType.all,
-                  leading: Padding(
-                    padding: const EdgeInsets.only(top: 16, bottom: 20),
-                    child: Column(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: const BoxDecoration(
-                            color: HearthColors.terracotta,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            'K',
-                            style: HearthTheme.serifDisplay(
-                              fontSize: 22,
-                              color: Colors.white,
+                SafeArea(
+                  right: false,
+                  child: NavigationRail(
+                    selectedIndex: _tabIndex,
+                    onDestinationSelected: (i) => setState(() => _tabIndex = i),
+                    labelType: NavigationRailLabelType.all,
+                    leading: Padding(
+                      padding: const EdgeInsets.only(top: 16, bottom: 20),
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: primaryColor,
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              'K',
+                              style: HearthTheme.serifDisplay(
+                                fontSize: 22,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Kin',
-                          style: HearthTheme.serifDisplay(
-                            fontSize: 13,
-                            color: HearthColors.espresso,
+                          const SizedBox(height: 6),
+                          Text(
+                            'Kin',
+                            style: HearthTheme.serifDisplay(
+                              fontSize: 13,
+                              color: HearthColors.espresso,
+                            ),
                           ),
+                        ],
+                      ),
+                    ),
+                    destinations: [
+                      const NavigationRailDestination(
+                        icon: Icon(Icons.menu_book_outlined),
+                        selectedIcon: Icon(Icons.menu_book_rounded),
+                        label: Text('Cookbook'),
+                      ),
+                      const NavigationRailDestination(
+                        icon: Icon(Icons.calendar_month_outlined),
+                        selectedIcon: Icon(Icons.calendar_month_rounded),
+                        label: Text('Planner'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Badge(
+                          isLabelVisible: groceryBadgeCount > 0,
+                          backgroundColor: primaryColor,
+                          label: Text('$groceryBadgeCount'),
+                          child: const Icon(Icons.shopping_basket_outlined),
                         ),
-                      ],
-                    ),
+                        selectedIcon: Badge(
+                          isLabelVisible: groceryBadgeCount > 0,
+                          backgroundColor: primaryColor,
+                          label: Text('$groceryBadgeCount'),
+                          child: const Icon(Icons.shopping_basket_rounded),
+                        ),
+                        label: const Text('Groceries'),
+                      ),
+                      const NavigationRailDestination(
+                        icon: Icon(Icons.people_outline_rounded),
+                        selectedIcon: Icon(Icons.people_rounded),
+                        label: Text('Family'),
+                      ),
+                    ],
                   ),
-                  destinations: [
-                    const NavigationRailDestination(
-                      icon: Icon(Icons.menu_book_outlined),
-                      selectedIcon: Icon(Icons.menu_book_rounded),
-                      label: Text('Cookbook'),
-                    ),
-                    const NavigationRailDestination(
-                      icon: Icon(Icons.calendar_month_outlined),
-                      selectedIcon: Icon(Icons.calendar_month_rounded),
-                      label: Text('Planner'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Badge(
-                        isLabelVisible: groceryBadgeCount > 0,
-                        backgroundColor: HearthColors.terracotta,
-                        label: Text('$groceryBadgeCount'),
-                        child: const Icon(Icons.shopping_basket_outlined),
-                      ),
-                      selectedIcon: Badge(
-                        isLabelVisible: groceryBadgeCount > 0,
-                        backgroundColor: HearthColors.terracotta,
-                        label: Text('$groceryBadgeCount'),
-                        child: const Icon(Icons.shopping_basket_rounded),
-                      ),
-                      label: const Text('Groceries'),
-                    ),
-                    const NavigationRailDestination(
-                      icon: Icon(Icons.people_outline_rounded),
-                      selectedIcon: Icon(Icons.people_rounded),
-                      label: Text('Family'),
-                    ),
-                  ],
                 ),
                 const VerticalDivider(width: 1),
-                Expanded(child: IndexedStack(index: _tabIndex, children: pages)),
+                Expanded(
+                  child: SafeArea(
+                    left: false,
+                    child: IndexedStack(index: _tabIndex, children: pages),
+                  ),
+                ),
               ],
             ),
             floatingActionButton: showAddFab
@@ -1683,6 +1698,7 @@ class _FamilyHubTab extends StatelessWidget {
     required this.store,
     required this.currentUser,
     required this.onSignOut,
+    this.onDeleteAccount,
     required this.onOpenRecipe,
     required this.onOpenCookbook,
   });
@@ -1690,6 +1706,7 @@ class _FamilyHubTab extends StatelessWidget {
   final CookbookStore store;
   final UserAccount currentUser;
   final Future<void> Function() onSignOut;
+  final Future<String?> Function()? onDeleteAccount;
   final ValueChanged<Recipe> onOpenRecipe;
   final ValueChanged<String> onOpenCookbook;
 
@@ -2145,6 +2162,162 @@ class _FamilyHubTab extends StatelessWidget {
                       }
                     },
                   ),
+                ],
+              ),
+            ),
+
+            const EditorialDivider(verticalPadding: 24),
+
+            // Personal Theme Colors Picker
+            const SectionHeader(
+              title: 'App Colors',
+              subtitle: 'Personalize Kin with your favorite palette',
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: HearthColors.cardCream,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: HearthColors.divider),
+              ),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: KinPalettes.all.map((palette) {
+                  final selected = store.themePaletteId == palette.id;
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => store.setThemePalette(palette.id),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: selected ? palette.primaryTint : HearthColors.linen,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: selected ? palette.primary : HearthColors.divider,
+                          width: selected ? 1.8 : 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 24,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              color: palette.primary,
+                              shape: BoxShape.circle,
+                            ),
+                            child: selected
+                                ? const Icon(Icons.check_rounded, size: 15, color: Colors.white)
+                                : null,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            palette.name,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                              color: selected ? palette.primaryDark : HearthColors.espresso,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+
+            const SizedBox(height: 20),
+
+            // Privacy & Account Card (App Store Guideline 5.1.1(v))
+            const SectionHeader(
+              title: 'Privacy & Account',
+              subtitle: 'Your cookbooks stay private unless you share an invite code',
+            ),
+            const SizedBox(height: 12),
+            Material(
+              color: HearthColors.cardCream,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: HearthColors.divider),
+              ),
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                      child: Icon(
+                        Icons.verified_user_outlined,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    title: const Text('Privacy Policy'),
+                    subtitle: const Text('asialeann20.github.io/hearth/privacy.html'),
+                    trailing: const Icon(Icons.copy_rounded, size: 18),
+                    onTap: () async {
+                      await Clipboard.setData(
+                        const ClipboardData(text: 'https://asialeann20.github.io/hearth/privacy.html'),
+                      );
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Privacy Policy link copied!')),
+                        );
+                      }
+                    },
+                  ),
+                  if (onDeleteAccount != null) ...[
+                    const Divider(height: 1, indent: 68),
+                    ListTile(
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xFFF9E5E2),
+                        child: Icon(Icons.delete_forever_outlined, color: HearthColors.errorRed),
+                      ),
+                      title: const Text(
+                        'Delete Account',
+                        style: TextStyle(
+                          color: HearthColors.errorRed,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: const Text('Permanently remove your Kin login'),
+                      onTap: () async {
+                        final confirm = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Delete Your Account?'),
+                            content: const Text(
+                              'This permanently deletes your Kin sign-in account. Any recipes you want to keep should be exported as JSON first.',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx, false),
+                                child: const Text('Cancel'),
+                              ),
+                              FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: HearthColors.errorRed,
+                                ),
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: const Text('Delete Account'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (confirm == true && context.mounted) {
+                          final err = await onDeleteAccount!();
+                          if (err != null && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(err)),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),

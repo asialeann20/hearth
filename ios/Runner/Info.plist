@@ -61,6 +61,12 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>Take photos of your family dishes to add them as recipe cover photos in your cookbooks.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose photos from your library for your family recipes in Kin.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save printable heirloom recipe cards to your photo library.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -69,6 +75,16 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>com.googleusercontent.apps.115451179741-8f5s8noln3etdkhl1q4m64qjfd1lj2b1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.asialeann20.kin.invite</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>kinrecipe</string>
 			</array>
 		</dict>
 	</array>

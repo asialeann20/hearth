@@ -1,0 +1,14 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "P5NHUDHW53.com.asialeann20.kin",
+        "paths": [
+          "/hearth",
+          "/hearth/*"
+        ]
+      }
+    ]
+  }
+}

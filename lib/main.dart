@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:app_links/app_links.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,6 +47,7 @@ class _HearthAppState extends State<HearthApp> {
   late final AuthService _authService;
   late final CookbookStore _store;
   final GlobalKey<ScaffoldMessengerState> _messengerKey = GlobalKey();
+  StreamSubscription<Uri>? _linkSub;
   bool _ownsAuthService = false;
   bool _ownsStore = false;
   String? _pendingInviteCode;
@@ -73,13 +76,44 @@ class _HearthAppState extends State<HearthApp> {
     _bootstrap();
   }
 
+  void _captureIncomingLink(Uri uri) {
+    final full = uri.toString();
+    final inviteCode = CookbookStore.extractInviteCode(full);
+    if (inviteCode.isNotEmpty) {
+      if (_authService.currentUser != null && _store.isLoaded) {
+        _store.joinCookbookByInviteCode(inviteCode).then((res) {
+          if (res.cookbook != null) {
+            _messengerKey.currentState?.showSnackBar(
+              SnackBar(content: Text('Joined shared cookbook "${res.cookbook!.name}"!')),
+            );
+          } else {
+            _messengerKey.currentState?.showSnackBar(
+              SnackBar(content: Text('Invite code $inviteCode was not found.')),
+            );
+          }
+        });
+      } else {
+        _pendingInviteCode = inviteCode;
+      }
+      return;
+    }
+    if (uri.fragment.contains('recipe=')) {
+      _pendingRecipeFragment = uri.fragment;
+    }
+  }
+
   Future<void> _bootstrap() async {
-    final fragment = Uri.base.fragment;
-    if (fragment.contains('invite=')) {
-      final code = CookbookStore.extractInviteCode(fragment);
-      if (code.isNotEmpty) _pendingInviteCode = code;
-    } else if (fragment.contains('recipe=')) {
-      _pendingRecipeFragment = fragment;
+    // Capture web URL fragment / query parameters first.
+    _captureIncomingLink(Uri.base);
+
+    // Also listen for iOS Universal Links & kinrecipe:// deep links.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      try {
+        final appLinks = AppLinks();
+        final initial = await appLinks.getInitialLink();
+        if (initial != null) _captureIncomingLink(initial);
+        _linkSub = appLinks.uriLinkStream.listen(_captureIncomingLink, onError: (_) {});
+      } catch (_) {}
     }
 
     await _authService.load();
@@ -130,8 +164,19 @@ class _HearthAppState extends State<HearthApp> {
     await _store.clearActiveSession();
   }
 
+  Future<String?> _handleDeleteAccount() async {
+    final res = await _authService.deleteAccount();
+    if (!res.success) return res.errorMessage;
+    await _store.clearActiveSession();
+    _messengerKey.currentState?.showSnackBar(
+      const SnackBar(content: Text('Your Kin account has been deleted.')),
+    );
+    return null;
+  }
+
   @override
   void dispose() {
+    _linkSub?.cancel();
     if (_ownsAuthService) _authService.dispose();
     if (_ownsStore) _store.dispose();
     super.dispose();
@@ -139,43 +184,53 @@ class _HearthAppState extends State<HearthApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Kin — Family Recipes',
-      debugShowCheckedModeBanner: false,
-      theme: HearthTheme.build(),
-      scaffoldMessengerKey: _messengerKey,
-      home: ListenableBuilder(
-        listenable: Listenable.merge([_authService, _store]),
-        builder: (context, _) {
-          if (!_authService.isLoaded) {
-            return _SplashView();
-          }
+    return ListenableBuilder(
+      listenable: Listenable.merge([_authService, _store]),
+      builder: (context, _) {
+        final palette = KinPalettes.byId(_store.themePaletteId);
+        return MaterialApp(
+          title: 'Kin — Family Recipes',
+          debugShowCheckedModeBanner: false,
+          theme: HearthTheme.build(palette),
+          scaffoldMessengerKey: _messengerKey,
+          home: Builder(
+            builder: (context) {
+              if (!_authService.isLoaded) {
+                return _SplashView(palette: palette);
+              }
 
-          final user = _authService.currentUser;
-          if (user == null) {
-            return AuthScreen(
-              authService: _authService,
-              pendingInviteCode: _pendingInviteCode,
-              onAuthenticated: _loadUserWorkspace,
-            );
-          }
+              final user = _authService.currentUser;
+              if (user == null) {
+                return AuthScreen(
+                  authService: _authService,
+                  pendingInviteCode: _pendingInviteCode,
+                  onAuthenticated: _loadUserWorkspace,
+                );
+              }
 
-          if (!_store.isLoaded || _store.currentUserId != user.id) {
-            return _SplashView();
-          }
+              if (!_store.isLoaded || _store.currentUserId != user.id) {
+                return _SplashView(palette: palette);
+              }
 
-          return HomeShell(
-            store: _store,
-            currentUser: user,
-            onSignOut: _handleSignOut,
-          );
-        },
-      ),
+              return HomeShell(
+                store: _store,
+                currentUser: user,
+                onSignOut: _handleSignOut,
+                onDeleteAccount: _handleDeleteAccount,
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
 
 class _SplashView extends StatelessWidget {
+  const _SplashView({required this.palette});
+
+  final KinColorPalette palette;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -187,8 +242,8 @@ class _SplashView extends StatelessWidget {
             Container(
               width: 64,
               height: 64,
-              decoration: const BoxDecoration(
-                color: HearthColors.terracotta,
+              decoration: BoxDecoration(
+                color: palette.primary,
                 shape: BoxShape.circle,
               ),
               alignment: Alignment.center,

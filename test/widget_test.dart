@@ -205,4 +205,66 @@ void main() {
     expect(find.text('Join with Invite Code'), findsOneWidget);
     expect(find.text("Nonna Rosa's Sunday Gravy"), findsNothing);
   });
+
+  test('extractInviteCode supports Universal Links (?invite=) and kinrecipe:// scheme', () {
+    expect(
+      CookbookStore.extractInviteCode(
+        'https://asialeann20.github.io/hearth/?invite=KIN-ABCD-1234',
+      ),
+      'KIN-ABCD-1234',
+    );
+    expect(
+      CookbookStore.extractInviteCode('kinrecipe://invite/KIN-WXYZ-5678'),
+      'KIN-WXYZ-5678',
+    );
+  });
+
+  test('CookbookStore persists user theme palette and LocalAuthService supports deleteAccount', () async {
+    SharedPreferences.setMockInitialValues({});
+    final auth = LocalAuthService();
+    await auth.load();
+    final created = await auth.signUpWithEmail(
+      displayName: 'Asia',
+      email: 'asia@kin.test',
+      password: 'password123',
+    );
+    expect(created.success, isTrue);
+
+    final store = CookbookStore();
+    await store.load(userId: created.user!.id);
+    expect(store.themePaletteId, 'terracotta');
+
+    await store.setThemePalette('night_sky');
+    expect(store.themePaletteId, 'night_sky');
+
+    final reloaded = CookbookStore();
+    await reloaded.load(userId: created.user!.id);
+    expect(reloaded.themePaletteId, 'night_sky');
+
+    final deleted = await auth.deleteAccount();
+    expect(deleted.success, isTrue);
+    expect(auth.currentUser, isNull);
+  });
+
+  testWidgets('Kin renders cleanly across iPhone Duo outer and inner sizes', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    // Outer 5.4" display (466 x 678 pt)
+    tester.view.physicalSize = const Size(466, 678);
+    await tester.pumpWidget(const HearthApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Continue with Apple'), findsOneWidget);
+
+    // Inner 7.6" unfolded portrait (669 x 951 pt)
+    tester.view.physicalSize = const Size(669, 951);
+    await tester.pumpAndSettle();
+    expect(find.text('Continue with Google'), findsOneWidget);
+
+    // Inner 7.6" unfolded landscape (951 x 669 pt)
+    tester.view.physicalSize = const Size(951, 669);
+    await tester.pumpAndSettle();
+    expect(find.text('Create Account'), findsOneWidget);
+  });
 }

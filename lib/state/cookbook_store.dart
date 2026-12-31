@@ -36,9 +36,11 @@ class CookbookStore extends ChangeNotifier {
   static const _mealPlanPrefix = 'kin_meal_plan_v2_';
   static const _groceriesPrefix = 'kin_groceries_v2_';
   static const _familyNamePrefix = 'kin_family_name_v2_';
+  static const _themePalettePrefix = 'kin_theme_palette_v1_';
 
   String _currentUserId = '';
   String _familyName = 'My Kitchen';
+  String _themePaletteId = 'terracotta';
 
   // Local cache / in-memory store.
   List<Cookbook> _allCookbooks = [];
@@ -66,6 +68,14 @@ class CookbookStore extends ChangeNotifier {
   bool get isLoaded => _isLoaded;
   String get currentUserId => _currentUserId;
   String get familyName => _familyName;
+  String get themePaletteId => _themePaletteId;
+
+  Future<void> setThemePalette(String paletteId) async {
+    if (_themePaletteId == paletteId) return;
+    _themePaletteId = paletteId;
+    notifyListeners();
+    await _persistUserPrivate();
+  }
 
   /// Cookbooks visible to the currently signed-in user.
   List<Cookbook> get cookbooks {
@@ -300,6 +310,7 @@ class CookbookStore extends ChangeNotifier {
       } else {
         await userRef.set({
           'familyName': fallbackKitchen,
+          'themePaletteId': _themePaletteId,
           'activeCookbookId': kAllCookbooksId,
           'mealPlan': const [],
           'groceries': const [],
@@ -366,6 +377,10 @@ class CookbookStore extends ChangeNotifier {
   void _applyUserDoc(Map<String, dynamic> data, String fallbackKitchen) {
     final name = data['familyName']?.toString().trim() ?? '';
     _familyName = name.isNotEmpty ? name : fallbackKitchen;
+    final palette = data['themePaletteId']?.toString().trim() ?? '';
+    if (palette.isNotEmpty) {
+      _themePaletteId = palette;
+    }
     final active = data['activeCookbookId']?.toString() ?? kAllCookbooksId;
     _activeCookbookId = active;
     _mealPlan = (data['mealPlan'] as List?)
@@ -408,6 +423,7 @@ class CookbookStore extends ChangeNotifier {
 
       if (_currentUserId.isNotEmpty) {
         _familyName = prefs.getString('$_familyNamePrefix$_currentUserId') ?? fallbackKitchen;
+        _themePaletteId = prefs.getString('$_themePalettePrefix$_currentUserId') ?? 'terracotta';
         final allowed = _accessibleCookbookIds;
         final storedActive = prefs.getString('$_activeCookbookPrefix$_currentUserId');
         if (storedActive == kAllCookbooksId ||
@@ -467,6 +483,7 @@ class CookbookStore extends ChangeNotifier {
       try {
         await _db.collection('users').doc(_currentUserId).set({
           'familyName': _familyName,
+          'themePaletteId': _themePaletteId,
           'activeCookbookId': _activeCookbookId,
           'mealPlan': _mealPlan.map((m) => m.toJson()).toList(),
           'groceries': _groceries.map((g) => g.toJson()).toList(),
@@ -491,6 +508,7 @@ class CookbookStore extends ChangeNotifier {
     );
     if (_currentUserId.isNotEmpty) {
       await prefs.setString('$_familyNamePrefix$_currentUserId', _familyName);
+      await prefs.setString('$_themePalettePrefix$_currentUserId', _themePaletteId);
       await prefs.setString('$_activeCookbookPrefix$_currentUserId', _activeCookbookId);
       await prefs.setString(
         '$_mealPlanPrefix$_currentUserId',
@@ -518,6 +536,12 @@ class CookbookStore extends ChangeNotifier {
     if (idx != -1) {
       return normalizeInviteCode(
         trimmed.substring(idx + '#invite='.length).split('&').first,
+      );
+    }
+    final schemeIdx = trimmed.toLowerCase().indexOf('kinrecipe://invite/');
+    if (schemeIdx != -1) {
+      return normalizeInviteCode(
+        trimmed.substring(schemeIdx + 'kinrecipe://invite/'.length).split('?').first.split('#').first,
       );
     }
     final qIdx = trimmed.indexOf('invite=');

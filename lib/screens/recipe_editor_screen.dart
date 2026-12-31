@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/recipe.dart';
+import '../services/photo_service.dart';
 import '../theme/hearth_theme.dart';
 import '../widgets/shared_widgets.dart';
 
@@ -59,11 +62,13 @@ class RecipeEditorScreen extends StatefulWidget {
     this.existing,
     this.cookbooks = const [],
     this.initialCookbookId,
+    this.useCloud = false,
   });
 
   final Recipe? existing;
   final List<Cookbook> cookbooks;
   final String? initialCookbookId;
+  final bool useCloud;
 
   @override
   State<RecipeEditorScreen> createState() => _RecipeEditorScreenState();
@@ -71,6 +76,7 @@ class RecipeEditorScreen extends StatefulWidget {
 
 class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _photoService = PhotoService();
 
   late final TextEditingController _titleCtrl;
   late final TextEditingController _subtitleCtrl;
@@ -85,6 +91,7 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
   String _cookbookId = kDefaultCookbookId;
   String _category = 'Mains';
   String _selectedPhoto = '';
+  bool _uploadingPhoto = false;
   final Set<String> _occasions = {};
   final Set<String> _dietary = {};
   final List<_IngredientDraft> _ingredients = [];
@@ -236,9 +243,52 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
     Navigator.pop(context, recipe);
   }
 
+  Future<void> _pickAndUploadPhoto(ImageSource source) async {
+    if (_uploadingPhoto) return;
+    try {
+      final picked = await _photoService.pickPhoto(source);
+      if (picked == null || !mounted) return;
+      setState(() => _uploadingPhoto = true);
+      final result = await _photoService.uploadRecipePhoto(
+        photo: picked,
+        cookbookId: _cookbookId,
+        useCloud: widget.useCloud,
+      );
+      if (!mounted) return;
+      setState(() => _uploadingPhoto = false);
+      if (result.url != null) {
+        setState(() => _selectedPhoto = result.url!);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result.uploadedToCloud
+                  ? 'Photo uploaded to your family cookbook!'
+                  : 'Photo added to this recipe.',
+            ),
+          ),
+        );
+      } else if (result.errorMessage != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(result.errorMessage!)),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _uploadingPhoto = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not access photo: $e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isEditing = widget.existing != null;
+    final hasCustomPhoto =
+        _selectedPhoto.startsWith('http://') ||
+        _selectedPhoto.startsWith('https://') ||
+        _selectedPhoto.startsWith('data:image/');
+
     return Scaffold(
       appBar: AppBar(
         title: Text(isEditing ? 'Edit Heirloom Recipe' : 'Add Family Recipe'),
@@ -246,7 +296,7 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: FilledButton(
-              onPressed: _save,
+              onPressed: _uploadingPhoto ? null : _save,
               child: const Text('Save'),
             ),
           ),
@@ -259,9 +309,80 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
             children: [
-              // Cover photo picker
+              // Cover photo picker (real iPhone camera / library + presets)
               Text('Cover Photo', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 10),
+              if (hasCustomPhoto || _uploadingPhoto) ...[
+                Stack(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: AspectRatio(
+                        aspectRatio: 16 / 9,
+                        child: _uploadingPhoto
+                            ? Container(
+                                color: HearthColors.parchment,
+                                alignment: Alignment.center,
+                                child: const Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    CircularProgressIndicator(),
+                                    SizedBox(height: 10),
+                                    Text('Uploading photo…'),
+                                  ],
+                                ),
+                              )
+                            : RecipePhoto(
+                                imageAsset: _selectedPhoto,
+                                title: _titleCtrl.text,
+                              ),
+                      ),
+                    ),
+                    if (!_uploadingPhoto)
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: Material(
+                          color: Colors.black54,
+                          shape: const CircleBorder(),
+                          child: IconButton(
+                            tooltip: 'Remove photo',
+                            icon: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
+                            onPressed: () => setState(() => _selectedPhoto = ''),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (!kIsWeb)
+                    FilledButton.tonalIcon(
+                      onPressed: _uploadingPhoto
+                          ? null
+                          : () => _pickAndUploadPhoto(ImageSource.camera),
+                      icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                      label: const Text('Take Photo'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: _uploadingPhoto
+                        ? null
+                        : () => _pickAndUploadPhoto(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library_outlined, size: 18),
+                    label: Text(kIsWeb ? 'Upload Photo' : 'Choose from Photos'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Or pick a classic cover style:',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
               SizedBox(
                 height: 82,
                 child: ListView(

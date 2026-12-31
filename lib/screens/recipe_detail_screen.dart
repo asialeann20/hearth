@@ -62,7 +62,11 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
     final updated = await Navigator.push<Recipe>(
       context,
       MaterialPageRoute(
-        builder: (_) => RecipeEditorScreen(existing: recipe),
+        builder: (_) => RecipeEditorScreen(
+          existing: recipe,
+          cookbooks: widget.store.cookbooks,
+          useCloud: widget.store.useCloud,
+        ),
       ),
     );
     if (updated != null && mounted) {

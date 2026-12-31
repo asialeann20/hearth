@@ -48,6 +48,7 @@ abstract class AuthService extends ChangeNotifier {
   Future<AuthResult> signInWithGoogle({String? previewEmail, String? previewName});
   Future<AuthResult> signInWithApple({String? previewEmail, String? previewName});
   Future<void> signOut();
+  Future<AuthResult> deleteAccount();
 }
 
 /// On-device account store with salted SHA-256 password hashes so sign-up,
@@ -294,6 +295,19 @@ class LocalAuthService extends AuthService {
     _currentUser = null;
     await _persist();
     notifyListeners();
+  }
+
+  @override
+  Future<AuthResult> deleteAccount() async {
+    final user = _currentUser;
+    if (user == null) {
+      return const AuthResult.error('No account is currently signed in.');
+    }
+    _accounts.removeWhere((e) => e.account.id == user.id);
+    _currentUser = null;
+    await _persist();
+    notifyListeners();
+    return AuthResult.ok(user);
   }
 }
 

@@ -40,6 +40,129 @@ abstract final class HearthRadii {
   static const double pill = 999;
 }
 
+/// User-selectable color theme preset for personalizing Kin.
+class KinColorPalette {
+  const KinColorPalette({
+    required this.id,
+    required this.name,
+    required this.primary,
+    required this.primaryDark,
+    required this.primaryTint,
+    required this.secondary,
+    required this.secondaryDark,
+    required this.secondaryTint,
+    required this.accent,
+    required this.accentTint,
+  });
+
+  final String id;
+  final String name;
+  final Color primary;
+  final Color primaryDark;
+  final Color primaryTint;
+  final Color secondary;
+  final Color secondaryDark;
+  final Color secondaryTint;
+  final Color accent;
+  final Color accentTint;
+}
+
+abstract final class KinPalettes {
+  static const terracotta = KinColorPalette(
+    id: 'terracotta',
+    name: 'Terracotta',
+    primary: Color(0xFFB54D32),
+    primaryDark: Color(0xFF8F3923),
+    primaryTint: Color(0xFFF6E6E0),
+    secondary: Color(0xFF566B54),
+    secondaryDark: Color(0xFF334232),
+    secondaryTint: Color(0xFFE7EDE5),
+    accent: Color(0xFFC08D3B),
+    accentTint: Color(0xFFF7EFE0),
+  );
+
+  static const nightSky = KinColorPalette(
+    id: 'night_sky',
+    name: 'Night Sky',
+    primary: Color(0xFF2F486E),
+    primaryDark: Color(0xFF1F3352),
+    primaryTint: Color(0xFFE3EAF4),
+    secondary: Color(0xFF567387),
+    secondaryDark: Color(0xFF354A59),
+    secondaryTint: Color(0xFFE4ECEF),
+    accent: Color(0xFFC49B56),
+    accentTint: Color(0xFFF7F0E2),
+  );
+
+  static const sageGarden = KinColorPalette(
+    id: 'sage_garden',
+    name: 'Sage Garden',
+    primary: Color(0xFF45694E),
+    primaryDark: Color(0xFF2F4C36),
+    primaryTint: Color(0xFFE3EDE5),
+    secondary: Color(0xFFB36647),
+    secondaryDark: Color(0xFF87482E),
+    secondaryTint: Color(0xFFF6E7E1),
+    accent: Color(0xFFB99546),
+    accentTint: Color(0xFFF6F0E0),
+  );
+
+  static const honeyFig = KinColorPalette(
+    id: 'honey_fig',
+    name: 'Honey & Fig',
+    primary: Color(0xFF7B3F5E),
+    primaryDark: Color(0xFF592A42),
+    primaryTint: Color(0xFFF3E5EC),
+    secondary: Color(0xFF586D58),
+    secondaryDark: Color(0xFF3A493A),
+    secondaryTint: Color(0xFFE6ECE6),
+    accent: Color(0xFFC7933E),
+    accentTint: Color(0xFFF8F0E0),
+  );
+
+  static const coastalSlate = KinColorPalette(
+    id: 'coastal_slate',
+    name: 'Coastal',
+    primary: Color(0xFF2C6A75),
+    primaryDark: Color(0xFF1E4D55),
+    primaryTint: Color(0xFFE1EFF1),
+    secondary: Color(0xFFB87052),
+    secondaryDark: Color(0xFF8A4E36),
+    secondaryTint: Color(0xFFF6E8E2),
+    accent: Color(0xFFBA9448),
+    accentTint: Color(0xFFF7F0E2),
+  );
+
+  static const warmCocoa = KinColorPalette(
+    id: 'warm_cocoa',
+    name: 'Warm Cocoa',
+    primary: Color(0xFF6E4735),
+    primaryDark: Color(0xFF4E3124),
+    primaryTint: Color(0xFFF0E6E0),
+    secondary: Color(0xFF5F725B),
+    secondaryDark: Color(0xFF3F4E3C),
+    secondaryTint: Color(0xFFE6ECE4),
+    accent: Color(0xFFC28C43),
+    accentTint: Color(0xFFF7EFE1),
+  );
+
+  static const List<KinColorPalette> all = [
+    terracotta,
+    nightSky,
+    sageGarden,
+    honeyFig,
+    coastalSlate,
+    warmCocoa,
+  ];
+
+  static KinColorPalette byId(String id) {
+    for (final p in all) {
+      if (p.id == id) return p;
+    }
+    return terracotta;
+  }
+}
+
 abstract final class HearthTheme {
   static TextTheme _buildTextTheme() {
     final baseSans = GoogleFonts.dmSansTextTheme();
@@ -157,17 +280,17 @@ abstract final class HearthTheme {
     );
   }
 
-  static ThemeData build() {
-    const colorScheme = ColorScheme.light(
-      primary: HearthColors.terracotta,
+  static ThemeData build([KinColorPalette palette = KinPalettes.terracotta]) {
+    final colorScheme = ColorScheme.light(
+      primary: palette.primary,
       onPrimary: Colors.white,
-      primaryContainer: HearthColors.terracottaTint,
-      onPrimaryContainer: HearthColors.terracottaDark,
-      secondary: HearthColors.sage,
+      primaryContainer: palette.primaryTint,
+      onPrimaryContainer: palette.primaryDark,
+      secondary: palette.secondary,
       onSecondary: Colors.white,
-      secondaryContainer: HearthColors.sageTint,
-      onSecondaryContainer: Color(0xFF334232),
-      tertiary: HearthColors.antiqueGold,
+      secondaryContainer: palette.secondaryTint,
+      onSecondaryContainer: palette.secondaryDark,
+      tertiary: palette.accent,
       onTertiary: Colors.white,
       surface: HearthColors.linen,
       onSurface: HearthColors.espresso,
@@ -177,7 +300,7 @@ abstract final class HearthTheme {
       surfaceContainerHigh: HearthColors.warmSand,
       onSurfaceVariant: HearthColors.walnut,
       outline: HearthColors.divider,
-      outlineVariant: Color(0xFFECE3D6),
+      outlineVariant: const Color(0xFFECE3D6),
       error: HearthColors.errorRed,
       onError: Colors.white,
     );
@@ -214,7 +337,7 @@ abstract final class HearthTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: HearthColors.cardCream,
-        selectedColor: HearthColors.terracotta,
+        selectedColor: palette.primary,
         disabledColor: HearthColors.parchment,
         checkmarkColor: Colors.white,
         side: const BorderSide(color: HearthColors.divider),
@@ -251,7 +374,7 @@ abstract final class HearthTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(HearthRadii.md),
-          borderSide: const BorderSide(color: HearthColors.terracotta, width: 1.5),
+          borderSide: BorderSide(color: palette.primary, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(HearthRadii.md),
@@ -260,7 +383,7 @@ abstract final class HearthTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: HearthColors.terracotta,
+          backgroundColor: palette.primary,
           foregroundColor: Colors.white,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
@@ -291,7 +414,7 @@ abstract final class HearthTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: HearthColors.terracotta,
+          foregroundColor: palette.primary,
           textStyle: GoogleFonts.dmSans(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -299,7 +422,7 @@ abstract final class HearthTheme {
         ),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: HearthColors.terracotta,
+        backgroundColor: palette.primary,
         foregroundColor: Colors.white,
         elevation: 3,
         shape: RoundedRectangleBorder(
@@ -309,7 +432,7 @@ abstract final class HearthTheme {
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: HearthColors.cardCream,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: HearthColors.terracottaTint,
+        indicatorColor: palette.primaryTint,
         elevation: 0,
         height: 68,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
@@ -317,26 +440,26 @@ abstract final class HearthTheme {
           return GoogleFonts.dmSans(
             fontSize: 11.5,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? HearthColors.terracottaDark : HearthColors.taupe,
+            color: selected ? palette.primaryDark : HearthColors.taupe,
           );
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
-            color: selected ? HearthColors.terracotta : HearthColors.taupe,
+            color: selected ? palette.primary : HearthColors.taupe,
             size: 23,
           );
         }),
       ),
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: HearthColors.cardCream,
-        indicatorColor: HearthColors.terracottaTint,
-        selectedIconTheme: const IconThemeData(color: HearthColors.terracotta),
+        indicatorColor: palette.primaryTint,
+        selectedIconTheme: IconThemeData(color: palette.primary),
         unselectedIconTheme: const IconThemeData(color: HearthColors.taupe),
         selectedLabelTextStyle: GoogleFonts.dmSans(
           fontSize: 12,
           fontWeight: FontWeight.w700,
-          color: HearthColors.terracottaDark,
+          color: palette.primaryDark,
         ),
         unselectedLabelTextStyle: GoogleFonts.dmSans(
           fontSize: 12,
