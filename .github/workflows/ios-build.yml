@@ -72,16 +72,80 @@ jobs:
         if: ${{ inputs.mode == 'testflight' }}
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY_B64: ${{ secrets.ASC_PRIVATE_KEY_B64 }}
         run: |
+          CLEAN_KEY_ID="$(printf '%s' "$ASC_KEY_ID" | tr -d '[:space:]')"
+          CLEAN_ISSUER_ID="$(printf '%s' "$ASC_ISSUER_ID" | tr -d '[:space:]')"
+          echo "ASC_KEY_ID length: ${#CLEAN_KEY_ID} (matches 10-char alphanumeric: $(echo "$CLEAN_KEY_ID" | grep -Eq '^[A-Z0-9]{10}$' && echo yes || echo no))"
+          echo "ASC_ISSUER_ID length: ${#CLEAN_ISSUER_ID} (matches UUID format: $(echo "$CLEAN_ISSUER_ID" | grep -Eiq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' && echo yes || echo no))"
+
           mkdir -p "$HOME/.appstoreconnect/private_keys"
-          KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${CLEAN_KEY_ID}.p8"
+
           if printf '%s' "$ASC_PRIVATE_KEY_B64" | grep -q "BEGIN PRIVATE KEY"; then
-            printf '%s\n' "$ASC_PRIVATE_KEY_B64" | tr -d '\r' > "$KEY_PATH"
+            echo "Key format detected: raw PEM"
+            python3 - <<'PY' "$KEY_PATH"
+          import os, re, sys
+          raw = os.environ["ASC_PRIVATE_KEY_B64"].replace("\r", "")
+          m = re.search(r"-----BEGIN PRIVATE KEY-----\s*(.*?)\s*-----END PRIVATE KEY-----", raw, re.S)
+          if not m:
+              print("::error::Found BEGIN PRIVATE KEY marker but could not find END PRIVATE KEY marker.")
+              sys.exit(1)
+          body = re.sub(r"\s+", "", m.group(1))
+          lines = [body[i:i+64] for i in range(0, len(body), 64)]
+          pem = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(lines) + "\n-----END PRIVATE KEY-----\n"
+          with open(sys.argv[1], "w") as f:
+              f.write(pem)
+          PY
           else
+            echo "Key format detected: base64"
             printf '%s' "$ASC_PRIVATE_KEY_B64" | tr -d '[:space:]' | base64 --decode > "$KEY_PATH"
           fi
           chmod 600 "$KEY_PATH"
+
+          if ! openssl pkey -in "$KEY_PATH" -check -noout >/dev/null 2>&1; then
+            echo "::error::The ASC_PRIVATE_KEY_B64 secret did not decode into a valid Apple .p8 EC private key."
+            exit 1
+          fi
+          echo "openssl .p8 check: VALID"
+
+          # Quick App Store Connect JWT smoke test (prints HTTP status only, never secrets).
+          ASC_STATUS="$(python3 - <<'PY' "$CLEAN_KEY_ID" "$CLEAN_ISSUER_ID" "$KEY_PATH"
+          import base64, json, subprocess, sys, time, urllib.request, urllib.error
+          kid, iss, key_path = sys.argv[1], sys.argv[2], sys.argv[3]
+          def b64u(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+          hdr = b64u(json.dumps({"alg":"ES256","kid":kid,"typ":"JWT"}).encode())
+          now = int(time.time())
+          pay = b64u(json.dumps({"iss":iss,"iat":now,"exp":now+600,"aud":"appstoreconnect-v1"}).encode())
+          msg = f"{hdr}.{pay}".encode()
+          der = subprocess.check_output(["openssl","dgst","-sha256","-sign",key_path], input=msg)
+          # Convert ASN.1 DER ECDSA signature to raw 64-byte R||S
+          i = 2 if der[1] < 128 else 3
+          assert der[i] == 2; rlen = der[i+1]; r = der[i+2:i+2+rlen]; i += 2 + rlen
+          assert der[i] == 2; slen = der[i+1]; s = der[i+2:i+2+slen]
+          sig = b64u(r[-32:].rjust(32, b"\x00") + s[-32:].rjust(32, b"\x00"))
+          jwt = f"{hdr}.{pay}.{sig}"
+          req = urllib.request.Request(
+              "https://api.appstoreconnect.apple.com/v1/apps?limit=1",
+              headers={"Authorization": f"Bearer {jwt}"},
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  print(f"HTTP {resp.status}")
+          except urllib.error.HTTPError as e:
+              body = e.read().decode("utf-8", errors="ignore")[:300]
+              print(f"HTTP {e.code} :: {body}")
+          PY
+          )"
+          echo "App Store Connect API check: $ASC_STATUS"
+          if ! echo "$ASC_STATUS" | grep -q "^HTTP 200"; then
+            echo "::error::App Store Connect rejected your API credentials ($ASC_STATUS). Double-check ASC_KEY_ID, ASC_ISSUER_ID, and that ASC_PRIVATE_KEY_B64 matches the exact downloaded .p8 key (with App Manager or Admin role)."
+            exit 1
+          fi
+
+          echo "ASC_KEY_ID_CLEAN=$CLEAN_KEY_ID" >> "$GITHUB_ENV"
+          echo "ASC_ISSUER_ID_CLEAN=$CLEAN_ISSUER_ID" >> "$GITHUB_ENV"
           echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
 
       - name: Import optional Apple Distribution certificate (.p12)
@@ -154,8 +218,8 @@ jobs:
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            -authenticationKeyID "$ASC_KEY_ID_CLEAN" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID_CLEAN" \
             archive
 
           xcodebuild -exportArchive \
@@ -164,21 +228,18 @@ jobs:
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            -authenticationKeyID "$ASC_KEY_ID_CLEAN" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID_CLEAN"
 
       - name: Upload Kin to TestFlight
         if: ${{ inputs.mode == 'testflight' }}
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           IPA_FILE="$(ls "$RUNNER_TEMP"/export/*.ipa | head -n 1)"
           xcrun altool --upload-app \
             -f "$IPA_FILE" \
             -t ios \
-            --apiKey "$ASC_KEY_ID" \
-            --apiIssuer "$ASC_ISSUER_ID"
+            --apiKey "$ASC_KEY_ID_CLEAN" \
+            --apiIssuer "$ASC_ISSUER_ID_CLEAN"
 
       - name: Upload signed IPA artifact
         if: ${{ inputs.mode == 'testflight' }}
