@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../models/recipe.dart';
 import '../state/cookbook_store.dart';
 import '../theme/hearth_theme.dart';
+import '../widgets/cookbook_sheets.dart';
 import '../widgets/shared_widgets.dart';
 import 'cook_mode_screen.dart';
 import 'recipe_card_studio_screen.dart';
@@ -495,6 +496,17 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
                       if (value == 'edit') _editRecipe(recipe);
                       if (value == 'card') _openCardStudio(recipe);
                       if (value == 'plan') _showAddToPlannerDialog(recipe);
+                      if (value == 'move') {
+                        showMoveOrCopyRecipeSheet(context, widget.store, recipe);
+                      }
+                      if (value == 'copy') {
+                        showMoveOrCopyRecipeSheet(
+                          context,
+                          widget.store,
+                          recipe,
+                          isCopy: true,
+                        );
+                      }
                       if (value == 'delete') _confirmDelete(recipe);
                     },
                     itemBuilder: (_) => const [
@@ -512,6 +524,22 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
                           dense: true,
                           leading: Icon(Icons.calendar_today_outlined),
                           title: Text('Add to Meal Plan'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'move',
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.drive_file_move_outlined),
+                          title: Text('Move to Cookbook'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'copy',
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.copy_rounded),
+                          title: Text('Copy to Cookbook'),
                         ),
                       ),
                       PopupMenuItem(
@@ -569,15 +597,39 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Category & rating header
+                      // Category, cookbook & rating header
                       Row(
                         children: [
-                          TagPill(
-                            label: recipe.category.toUpperCase(),
-                            background: HearthColors.terracottaTint,
-                            foreground: HearthColors.terracottaDark,
+                          Flexible(
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                TagPill(
+                                  label: recipe.category.toUpperCase(),
+                                  background: HearthColors.terracottaTint,
+                                  foreground: HearthColors.terracottaDark,
+                                ),
+                                if (widget.store.cookbookById(recipe.cookbookId) case final cb?)
+                                  InkWell(
+                                    onTap: () => showMoveOrCopyRecipeSheet(
+                                      context,
+                                      widget.store,
+                                      recipe,
+                                    ),
+                                    borderRadius: BorderRadius.circular(HearthRadii.pill),
+                                    child: TagPill(
+                                      label: cb.name,
+                                      background: Color(cb.accentColorValue).withValues(alpha: 0.14),
+                                      foreground: Color(cb.accentColorValue),
+                                      icon: Icons.menu_book_outlined,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
-                          const Spacer(),
+                          const SizedBox(width: 8),
                           if (recipe.comments.isNotEmpty) ...[
                             RatingStars(rating: recipe.averageRating, size: 16),
                             const SizedBox(width: 6),

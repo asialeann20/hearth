@@ -54,9 +54,16 @@ class _StepDraft {
 }
 
 class RecipeEditorScreen extends StatefulWidget {
-  const RecipeEditorScreen({super.key, this.existing});
+  const RecipeEditorScreen({
+    super.key,
+    this.existing,
+    this.cookbooks = const [],
+    this.initialCookbookId,
+  });
 
   final Recipe? existing;
+  final List<Cookbook> cookbooks;
+  final String? initialCookbookId;
 
   @override
   State<RecipeEditorScreen> createState() => _RecipeEditorScreenState();
@@ -75,6 +82,7 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
   late final TextEditingController _servingsCtrl;
   late final TextEditingController _storyCtrl;
 
+  String _cookbookId = kDefaultCookbookId;
   String _category = 'Mains';
   String _selectedPhoto = '';
   final Set<String> _occasions = {};
@@ -95,6 +103,9 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
     _cookCtrl = TextEditingController(text: (e?.cookMinutes ?? 30).toString());
     _servingsCtrl = TextEditingController(text: (e?.baseServings ?? 4).toString());
     _storyCtrl = TextEditingController(text: e?.story ?? '');
+    _cookbookId = e?.cookbookId ??
+        widget.initialCookbookId ??
+        (widget.cookbooks.isNotEmpty ? widget.cookbooks.first.id : kDefaultCookbookId);
     _category = e?.category ?? 'Mains';
     _selectedPhoto = e?.imageAsset ?? 'assets/images/sunday_gravy.jpg';
     if (e != null) {
@@ -198,6 +209,7 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
 
     final recipe = Recipe(
       id: widget.existing?.id ?? '',
+      cookbookId: _cookbookId,
       title: _titleCtrl.text.trim(),
       subtitle: _subtitleCtrl.text.trim(),
       contributor: _contributorCtrl.text.trim().isEmpty
@@ -264,6 +276,42 @@ class _RecipeEditorScreenState extends State<RecipeEditorScreen> {
               ),
               const SizedBox(height: 22),
 
+              if (widget.cookbooks.isNotEmpty) ...[
+                DropdownButtonFormField<String>(
+                  initialValue: widget.cookbooks.any((c) => c.id == _cookbookId)
+                      ? _cookbookId
+                      : widget.cookbooks.first.id,
+                  decoration: const InputDecoration(
+                    labelText: 'Cookbook',
+                    prefixIcon: Icon(Icons.menu_book_outlined, color: HearthColors.taupe),
+                  ),
+                  items: widget.cookbooks
+                      .map(
+                        (c) => DropdownMenuItem(
+                          value: c.id,
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: Color(c.accentColorValue),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(c.name),
+                            ],
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _cookbookId = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+              ],
               TextFormField(
                 controller: _titleCtrl,
                 decoration: const InputDecoration(

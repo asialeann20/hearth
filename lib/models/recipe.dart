@@ -2,6 +2,69 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 
+const String kDefaultCookbookId = 'cb-family-table';
+const String kHolidayBakingCookbookId = 'cb-holiday-baking';
+const String kAllCookbooksId = '__all__';
+
+const List<int> kCookbookAccentColors = [
+  0xFFB54D32, // Terracotta
+  0xFF566B54, // Sage Leaf
+  0xFFC08D3B, // Antique Gold
+  0xFF4B6378, // Slate Blue
+  0xFF5A4336, // Espresso Walnut
+];
+
+class Cookbook {
+  const Cookbook({
+    required this.id,
+    required this.name,
+    this.description = '',
+    this.accentColorValue = 0xFFB54D32,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String name;
+  final String description;
+  final int accentColorValue;
+  final DateTime createdAt;
+
+  Cookbook copyWith({
+    String? id,
+    String? name,
+    String? description,
+    int? accentColorValue,
+    DateTime? createdAt,
+  }) {
+    return Cookbook(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      description: description ?? this.description,
+      accentColorValue: accentColorValue ?? this.accentColorValue,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'description': description,
+        'accentColorValue': accentColorValue,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory Cookbook.fromJson(Map<String, dynamic> json) => Cookbook(
+        id: json['id']?.toString() ?? kDefaultCookbookId,
+        name: json['name']?.toString() ?? 'My Cookbook',
+        description: json['description']?.toString() ?? '',
+        accentColorValue: json['accentColorValue'] is int
+            ? json['accentColorValue'] as int
+            : 0xFFB54D32,
+        createdAt:
+            DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.now(),
+      );
+}
+
 /// Standard categories for organizing the family cookbook.
 const List<String> kRecipeCategories = [
   'Mains',
@@ -329,6 +392,7 @@ class VariationNote {
 class Recipe {
   const Recipe({
     required this.id,
+    this.cookbookId = kDefaultCookbookId,
     required this.title,
     this.subtitle = '',
     required this.contributor,
@@ -351,6 +415,7 @@ class Recipe {
   });
 
   final String id;
+  final String cookbookId;
   final String title;
   final String subtitle;
   final String contributor;
@@ -387,6 +452,7 @@ class Recipe {
 
   Recipe copyWith({
     String? id,
+    String? cookbookId,
     String? title,
     String? subtitle,
     String? contributor,
@@ -410,6 +476,7 @@ class Recipe {
   }) {
     return Recipe(
       id: id ?? this.id,
+      cookbookId: cookbookId ?? this.cookbookId,
       title: title ?? this.title,
       subtitle: subtitle ?? this.subtitle,
       contributor: contributor ?? this.contributor,
@@ -434,6 +501,7 @@ class Recipe {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'cookbookId': cookbookId,
         'title': title,
         'subtitle': subtitle,
         'contributor': contributor,
@@ -457,6 +525,9 @@ class Recipe {
 
   factory Recipe.fromJson(Map<String, dynamic> json) => Recipe(
         id: json['id']?.toString() ?? '',
+        cookbookId: (json['cookbookId']?.toString().isNotEmpty ?? false)
+            ? json['cookbookId'].toString()
+            : kDefaultCookbookId,
         title: json['title']?.toString() ?? 'Untitled Recipe',
         subtitle: json['subtitle']?.toString() ?? '',
         contributor: json['contributor']?.toString() ?? 'Family',

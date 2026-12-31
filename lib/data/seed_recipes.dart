@@ -1,5 +1,24 @@
 import '../models/recipe.dart';
 
+List<Cookbook> buildSeedCookbooks() {
+  return [
+    Cookbook(
+      id: kDefaultCookbookId,
+      name: 'Our Family Table',
+      description: 'Sunday dinners, comforting soups, and weeknight heirlooms.',
+      accentColorValue: 0xFFB54D32,
+      createdAt: DateTime(2025, 8, 1),
+    ),
+    Cookbook(
+      id: kHolidayBakingCookbookId,
+      name: 'Holiday Baking & Sweets',
+      description: 'Braided breads, warm cobblers, and passed-down desserts.',
+      accentColorValue: 0xFFC08D3B,
+      createdAt: DateTime(2025, 8, 10),
+    ),
+  ];
+}
+
 List<Recipe> buildSeedRecipes() {
   return [
     Recipe(
@@ -108,6 +127,7 @@ List<Recipe> buildSeedRecipes() {
     ),
     Recipe(
       id: 'rec-cinnamon-babka',
+      cookbookId: kHolidayBakingCookbookId,
       title: 'Braided Cinnamon Chocolate Babka',
       subtitle: 'Swirled brioche loaf glazed in orange-blossom simple syrup',
       contributor: 'Bubbe Miriam',
@@ -354,6 +374,7 @@ List<Recipe> buildSeedRecipes() {
     ),
     Recipe(
       id: 'rec-peach-cobbler',
+      cookbookId: kHolidayBakingCookbookId,
       title: 'Sweet Georgia Peach Cobbler',
       subtitle: 'Caramelized orchard peaches under golden buttermilk biscuits',
       contributor: 'Grandma Evelyn',

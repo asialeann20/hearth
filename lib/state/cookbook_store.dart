@@ -5,11 +5,15 @@ import '../data/seed_recipes.dart';
 import '../models/recipe.dart';
 
 class CookbookStore extends ChangeNotifier {
+  static const _cookbooksKey = 'hearth_cookbooks_v1';
+  static const _activeCookbookKey = 'hearth_active_cookbook_v1';
   static const _recipesKey = 'hearth_recipes_v1';
   static const _mealPlanKey = 'hearth_meal_plan_v1';
   static const _groceriesKey = 'hearth_groceries_v1';
   static const _familyNameKey = 'hearth_family_name_v1';
 
+  List<Cookbook> _cookbooks = [];
+  String _activeCookbookId = kAllCookbooksId;
   List<Recipe> _recipes = [];
   List<MealPlanEntry> _mealPlan = [];
   List<GroceryItem> _groceries = [];
@@ -25,6 +29,20 @@ class CookbookStore extends ChangeNotifier {
 
   bool get isLoaded => _isLoaded;
   String get familyName => _familyName;
+  List<Cookbook> get cookbooks => List.unmodifiable(_cookbooks);
+  String get activeCookbookId => _activeCookbookId;
+  Cookbook? get activeCookbook =>
+      _activeCookbookId == kAllCookbooksId ? null : cookbookById(_activeCookbookId);
+  String get activeCookbookLabel =>
+      activeCookbook?.name ?? 'All Cookbooks';
+
+  /// Default cookbook ID assigned when adding a brand new recipe.
+  String get defaultTargetCookbookId {
+    final active = activeCookbook;
+    if (active != null) return active.id;
+    return _cookbooks.isNotEmpty ? _cookbooks.first.id : kDefaultCookbookId;
+  }
+
   List<Recipe> get allRecipes => List.unmodifiable(_recipes);
   List<MealPlanEntry> get mealPlan => List.unmodifiable(_mealPlan);
   List<GroceryItem> get groceries => List.unmodifiable(_groceries);
@@ -41,9 +59,27 @@ class CookbookStore extends ChangeNotifier {
       _selectedOccasions.length +
       (_favoritesOnly ? 1 : 0);
 
+  Cookbook? cookbookById(String id) {
+    for (final c in _cookbooks) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  List<Recipe> recipesInCookbook(String cookbookId) =>
+      _recipes.where((r) => r.cookbookId == cookbookId).toList();
+
+  int recipeCountForCookbook(String cookbookId) =>
+      _recipes.where((r) => r.cookbookId == cookbookId).length;
+
+  List<Recipe> get _scopedRecipes {
+    if (_activeCookbookId == kAllCookbooksId) return _recipes;
+    return _recipes.where((r) => r.cookbookId == _activeCookbookId).toList();
+  }
+
   List<Recipe> get filteredRecipes {
     final q = _searchQuery.trim().toLowerCase();
-    return _recipes.where((r) {
+    return _scopedRecipes.where((r) {
       if (_favoritesOnly && !r.isFavorite) return false;
       if (_selectedCategory != 'All' && r.category != _selectedCategory) return false;
       if (_selectedDietary.isNotEmpty &&
@@ -62,13 +98,16 @@ class CookbookStore extends ChangeNotifier {
         final inCategory = r.category.toLowerCase().contains(q);
         final inOccasion = r.occasionTags.any((t) => t.toLowerCase().contains(q));
         final inIngredients = r.ingredients.any((i) => i.name.toLowerCase().contains(q));
+        final cookbookName = cookbookById(r.cookbookId)?.name.toLowerCase() ?? '';
+        final inCookbook = cookbookName.contains(q);
         if (!(inTitle ||
             inSubtitle ||
             inContributor ||
             inStory ||
             inCategory ||
             inOccasion ||
-            inIngredients)) {
+            inIngredients ||
+            inCookbook)) {
           return false;
         }
       }
@@ -78,10 +117,11 @@ class CookbookStore extends ChangeNotifier {
 
   /// Featured heirloom recipe shown at the top of the Cookbook home view.
   Recipe? get featuredRecipe {
-    if (_recipes.isEmpty) return null;
-    final favorites = _recipes.where((r) => r.isFavorite).toList();
+    final scope = _scopedRecipes;
+    if (scope.isEmpty) return null;
+    final favorites = scope.where((r) => r.isFavorite).toList();
     if (favorites.isNotEmpty) return favorites.first;
-    return _recipes.first;
+    return scope.first;
   }
 
   Map<String, List<Recipe>> get recipesByContributor {
@@ -102,12 +142,23 @@ class CookbookStore extends ChangeNotifier {
   }
 
   String _makeId(String prefix) =>
-      '$prefix-${DateTime.now().microsecondsSinceEpoch}-${_recipes.length + _groceries.length + _mealPlan.length}';
+      '$prefix-${DateTime.now().microsecondsSinceEpoch}-${_cookbooks.length + _recipes.length + _groceries.length + _mealPlan.length}';
 
   Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       _familyName = prefs.getString(_familyNameKey) ?? 'Our Family Table';
+
+      final cookbooksJson = prefs.getString(_cookbooksKey);
+      if (cookbooksJson != null && cookbooksJson.isNotEmpty) {
+        final decoded = jsonDecode(cookbooksJson);
+        if (decoded is List) {
+          _cookbooks = decoded
+              .whereType<Map<String, dynamic>>()
+              .map(Cookbook.fromJson)
+              .toList();
+        }
+      }
 
       final recipesJson = prefs.getString(_recipesKey);
       if (recipesJson != null && recipesJson.isNotEmpty) {
@@ -120,12 +171,40 @@ class CookbookStore extends ChangeNotifier {
         }
       }
 
-      if (_recipes.isEmpty) {
+      if (_recipes.isEmpty && _cookbooks.isEmpty) {
+        _cookbooks = buildSeedCookbooks();
+        _activeCookbookId = kAllCookbooksId;
         _recipes = buildSeedRecipes();
         _mealPlan = buildSeedMealPlan();
         _groceries = buildSeedGroceries();
         await _persistAll();
       } else {
+        // Migrate existing single-cookbook users seamlessly.
+        if (_cookbooks.isEmpty) {
+          _cookbooks = [
+            Cookbook(
+              id: kDefaultCookbookId,
+              name: _familyName,
+              description: 'All saved family recipes.',
+              accentColorValue: kCookbookAccentColors.first,
+              createdAt: DateTime.now(),
+            ),
+          ];
+        }
+        final validIds = _cookbooks.map((c) => c.id).toSet();
+        final fallbackId = _cookbooks.first.id;
+        _recipes = _recipes
+            .map((r) => validIds.contains(r.cookbookId) ? r : r.copyWith(cookbookId: fallbackId))
+            .toList();
+
+        final storedActive = prefs.getString(_activeCookbookKey);
+        if (storedActive == kAllCookbooksId ||
+            (storedActive != null && validIds.contains(storedActive))) {
+          _activeCookbookId = storedActive!;
+        } else {
+          _activeCookbookId = kAllCookbooksId;
+        }
+
         final planJson = prefs.getString(_mealPlanKey);
         if (planJson != null && planJson.isNotEmpty) {
           final decoded = jsonDecode(planJson);
@@ -148,6 +227,8 @@ class CookbookStore extends ChangeNotifier {
         }
       }
     } catch (_) {
+      _cookbooks = buildSeedCookbooks();
+      _activeCookbookId = kAllCookbooksId;
       _recipes = buildSeedRecipes();
       _mealPlan = buildSeedMealPlan();
       _groceries = buildSeedGroceries();
@@ -159,6 +240,11 @@ class CookbookStore extends ChangeNotifier {
   Future<void> _persistAll() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_familyNameKey, _familyName);
+    await prefs.setString(_activeCookbookKey, _activeCookbookId);
+    await prefs.setString(
+      _cookbooksKey,
+      jsonEncode(_cookbooks.map((c) => c.toJson()).toList()),
+    );
     await prefs.setString(
       _recipesKey,
       jsonEncode(_recipes.map((r) => r.toJson()).toList()),
@@ -173,13 +259,111 @@ class CookbookStore extends ChangeNotifier {
     );
   }
 
-  // --- Family name ---
+  // --- Cookbooks management ---
   Future<void> setFamilyName(String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
     _familyName = trimmed;
     notifyListeners();
     await _persistAll();
+  }
+
+  Future<void> setActiveCookbook(String cookbookId) async {
+    if (cookbookId != kAllCookbooksId && cookbookById(cookbookId) == null) return;
+    _activeCookbookId = cookbookId;
+    notifyListeners();
+    await _persistAll();
+  }
+
+  Future<Cookbook> createCookbook({
+    required String name,
+    String description = '',
+    int accentColorValue = 0xFFB54D32,
+  }) async {
+    final trimmed = name.trim().isEmpty ? 'New Cookbook' : name.trim();
+    final created = Cookbook(
+      id: _makeId('cb'),
+      name: trimmed,
+      description: description.trim(),
+      accentColorValue: accentColorValue,
+      createdAt: DateTime.now(),
+    );
+    _cookbooks.add(created);
+    notifyListeners();
+    await _persistAll();
+    return created;
+  }
+
+  Future<void> updateCookbook(
+    String id, {
+    String? name,
+    String? description,
+    int? accentColorValue,
+  }) async {
+    final idx = _cookbooks.indexWhere((c) => c.id == id);
+    if (idx == -1) return;
+    final current = _cookbooks[idx];
+    final nextName = (name?.trim().isNotEmpty ?? false) ? name!.trim() : current.name;
+    _cookbooks[idx] = current.copyWith(
+      name: nextName,
+      description: description != null ? description.trim() : current.description,
+      accentColorValue: accentColorValue ?? current.accentColorValue,
+    );
+    notifyListeners();
+    await _persistAll();
+  }
+
+  /// Deletes a cookbook. Keeps at least one cookbook in the library.
+  /// If [moveRecipesToId] is supplied, recipes move there; otherwise they are removed.
+  Future<bool> deleteCookbook(String id, {String? moveRecipesToId}) async {
+    if (_cookbooks.length <= 1) return false;
+    final exists = _cookbooks.any((c) => c.id == id);
+    if (!exists) return false;
+
+    if (moveRecipesToId != null &&
+        moveRecipesToId != id &&
+        cookbookById(moveRecipesToId) != null) {
+      _recipes = _recipes
+          .map((r) => r.cookbookId == id ? r.copyWith(cookbookId: moveRecipesToId) : r)
+          .toList();
+    } else {
+      final removedRecipeIds =
+          _recipes.where((r) => r.cookbookId == id).map((r) => r.id).toSet();
+      _recipes.removeWhere((r) => r.cookbookId == id);
+      _mealPlan.removeWhere((m) => removedRecipeIds.contains(m.recipeId));
+    }
+
+    _cookbooks.removeWhere((c) => c.id == id);
+    if (_activeCookbookId == id) {
+      _activeCookbookId = kAllCookbooksId;
+    }
+    notifyListeners();
+    await _persistAll();
+    return true;
+  }
+
+  Future<void> moveRecipeToCookbook(String recipeId, String targetCookbookId) async {
+    if (cookbookById(targetCookbookId) == null) return;
+    final idx = _recipes.indexWhere((r) => r.id == recipeId);
+    if (idx == -1) return;
+    _recipes[idx] = _recipes[idx].copyWith(cookbookId: targetCookbookId);
+    notifyListeners();
+    await _persistAll();
+  }
+
+  Future<Recipe?> duplicateRecipeToCookbook(String recipeId, String targetCookbookId) async {
+    if (cookbookById(targetCookbookId) == null) return null;
+    final original = findById(recipeId);
+    if (original == null) return null;
+    final copy = original.copyWith(
+      id: _makeId('rec'),
+      cookbookId: targetCookbookId,
+      createdAt: DateTime.now(),
+    );
+    _recipes.insert(0, copy);
+    notifyListeners();
+    await _persistAll();
+    return copy;
   }
 
   // --- Filters ---
@@ -495,36 +679,77 @@ class CookbookStore extends ChangeNotifier {
   }
 
   // --- Export / Import ---
-  String exportCookbookJson() {
+  String exportCookbookJson({String? cookbookId}) {
+    if (cookbookId != null) {
+      final cb = cookbookById(cookbookId);
+      final subset = _recipes.where((r) => r.cookbookId == cookbookId).toList();
+      final payload = {
+        'app': 'kin',
+        'version': 2,
+        'familyName': _familyName,
+        'exportedAt': DateTime.now().toIso8601String(),
+        if (cb != null) 'cookbooks': [cb.toJson()],
+        'recipes': subset.map((r) => r.toJson()).toList(),
+      };
+      return const JsonEncoder.withIndent('  ').convert(payload);
+    }
+
     final payload = {
       'app': 'kin',
-      'version': 1,
+      'version': 2,
       'familyName': _familyName,
       'exportedAt': DateTime.now().toIso8601String(),
+      'cookbooks': _cookbooks.map((c) => c.toJson()).toList(),
       'recipes': _recipes.map((r) => r.toJson()).toList(),
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
 
-  /// Imports either a full cookbook JSON, a single recipe JSON, or a shareable link.
+  /// Imports a multi-cookbook export, single cookbook JSON, single recipe JSON, or shareable link.
   Future<int> importFromText(String raw) async {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return 0;
 
-    // 1. Try full cookbook JSON
+    // 1. Try multi-cookbook or full cookbook JSON
     if (trimmed.startsWith('{')) {
       try {
         final decoded = jsonDecode(trimmed);
         if (decoded is Map<String, dynamic> && decoded['recipes'] is List) {
+          final cookbookIdMap = <String, String>{};
+          if (decoded['cookbooks'] is List) {
+            final incomingBooks = (decoded['cookbooks'] as List)
+                .whereType<Map<String, dynamic>>()
+                .map(Cookbook.fromJson)
+                .toList();
+            for (final book in incomingBooks) {
+              final existing = cookbookById(book.id);
+              if (existing != null) {
+                cookbookIdMap[book.id] = existing.id;
+              } else {
+                final freshId = book.id.isEmpty ? _makeId('cb') : book.id;
+                _cookbooks.add(book.copyWith(id: freshId));
+                cookbookIdMap[book.id] = freshId;
+              }
+            }
+          }
+
           final list = (decoded['recipes'] as List)
               .whereType<Map<String, dynamic>>()
               .map(Recipe.fromJson)
               .toList();
           int imported = 0;
+          final fallbackBookId = defaultTargetCookbookId;
           for (final recipe in list) {
-            final fresh = recipe.id.isEmpty || findById(recipe.id) != null
-                ? recipe.copyWith(id: _makeId('imp'))
-                : recipe;
+            final mappedBookId = cookbookIdMap[recipe.cookbookId] ??
+                (cookbookById(recipe.cookbookId) != null
+                    ? recipe.cookbookId
+                    : fallbackBookId);
+            final fresh = recipe.copyWith(
+              id: recipe.id.isEmpty || findById(recipe.id) != null
+                  ? _makeId('imp')
+                  : recipe.id,
+              cookbookId: mappedBookId,
+            );
             _recipes.insert(0, fresh);
             imported++;
           }
@@ -541,9 +766,11 @@ class CookbookStore extends ChangeNotifier {
     final single = Recipe.tryDecodeSharedPayload(trimmed);
     if (single != null) {
       final exists = _recipes.any((r) => r.id == single.id);
-      final toInsert = exists || single.id.isEmpty
-          ? single.copyWith(id: _makeId('imp'))
-          : single;
+      final targetBookId = defaultTargetCookbookId;
+      final toInsert = single.copyWith(
+        id: exists || single.id.isEmpty ? _makeId('imp') : single.id,
+        cookbookId: targetBookId,
+      );
       _recipes.insert(0, toInsert);
       notifyListeners();
       await _persistAll();
@@ -554,6 +781,8 @@ class CookbookStore extends ChangeNotifier {
   }
 
   Future<void> restoreSampleCookbook() async {
+    _cookbooks = buildSeedCookbooks();
+    _activeCookbookId = kAllCookbooksId;
     _recipes = buildSeedRecipes();
     _mealPlan = buildSeedMealPlan();
     _groceries = buildSeedGroceries();

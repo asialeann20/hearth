@@ -91,6 +91,56 @@ void main() {
       expect(count, 6);
       expect(store.allRecipes.length, 12);
     });
+
+    test('supports creating, switching, moving, copying, and deleting cookbooks', () async {
+      final store = CookbookStore();
+      await store.load();
+      expect(store.cookbooks.length, 2);
+
+      // Filter by Holiday Baking & Sweets
+      await store.setActiveCookbook(kHolidayBakingCookbookId);
+      expect(store.filteredRecipes.length, 2);
+
+      // Create a third cookbook
+      final grilling = await store.createCookbook(
+        name: 'Summer Grilling',
+        description: 'Backyard favorites',
+        accentColorValue: 0xFF566B54,
+      );
+      expect(store.cookbooks.length, 3);
+
+      // Move a recipe into it and copy another
+      await store.moveRecipeToCookbook('rec-lemon-chicken', grilling.id);
+      await store.duplicateRecipeToCookbook('rec-peach-cobbler', grilling.id);
+      await store.setActiveCookbook(grilling.id);
+      expect(store.filteredRecipes.length, 2);
+
+      // Export just Summer Grilling
+      final singleJson = store.exportCookbookJson(cookbookId: grilling.id);
+      expect(singleJson, contains('Summer Grilling'));
+      expect(singleJson, contains('Skillet Lemon Rosemary Chicken'));
+
+      // Delete Summer Grilling while moving its recipes to default cookbook
+      final defaultBefore = store.recipeCountForCookbook(kDefaultCookbookId);
+      final deleted = await store.deleteCookbook(
+        grilling.id,
+        moveRecipesToId: kDefaultCookbookId,
+      );
+      expect(deleted, isTrue);
+      expect(store.cookbooks.length, 2);
+      expect(store.recipeCountForCookbook(kDefaultCookbookId), defaultBefore + 2);
+      expect(store.activeCookbookId, kAllCookbooksId);
+    });
+
+    test('prevents deleting the last remaining cookbook', () async {
+      final store = CookbookStore();
+      await store.load();
+      await store.deleteCookbook(kHolidayBakingCookbookId, moveRecipesToId: kDefaultCookbookId);
+      expect(store.cookbooks.length, 1);
+      final deletedLast = await store.deleteCookbook(kDefaultCookbookId);
+      expect(deletedLast, isFalse);
+      expect(store.cookbooks.length, 1);
+    });
   });
 
   testWidgets('HearthApp renders Cookbook and navigates tabs', (tester) async {
@@ -103,6 +153,7 @@ void main() {
 
     expect(find.text('Family Cookbook'), findsOneWidget);
     expect(find.text("Nonna Rosa's Sunday Gravy"), findsWidgets);
+    expect(find.text('All (6)'), findsOneWidget);
 
     await tester.tap(find.text('Planner'));
     await tester.pumpAndSettle();
@@ -114,6 +165,7 @@ void main() {
 
     await tester.tap(find.text('Family'));
     await tester.pumpAndSettle();
+    expect(find.text('My Cookbooks'), findsOneWidget);
     expect(find.text('Family Cooks'), findsOneWidget);
   });
 }

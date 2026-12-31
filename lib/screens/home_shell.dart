@@ -4,6 +4,7 @@ import 'package:share_plus/share_plus.dart';
 import '../models/recipe.dart';
 import '../state/cookbook_store.dart';
 import '../theme/hearth_theme.dart';
+import '../widgets/cookbook_sheets.dart';
 import '../widgets/shared_widgets.dart';
 import 'recipe_detail_screen.dart';
 import 'recipe_editor_screen.dart';
@@ -32,13 +33,19 @@ class _HomeShellState extends State<HomeShell> {
   Future<void> _addNewRecipe() async {
     final created = await Navigator.push<Recipe>(
       context,
-      MaterialPageRoute(builder: (_) => const RecipeEditorScreen()),
+      MaterialPageRoute(
+        builder: (_) => RecipeEditorScreen(
+          cookbooks: widget.store.cookbooks,
+          initialCookbookId: widget.store.defaultTargetCookbookId,
+        ),
+      ),
     );
     if (created != null && mounted) {
       final saved = await widget.store.saveRecipe(created);
+      final bookName = widget.store.cookbookById(saved.cookbookId)?.name ?? 'your cookbook';
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('"${saved.title}" added to the family cookbook!')),
+          SnackBar(content: Text('"${saved.title}" added to $bookName!')),
         );
         _openRecipe(saved);
       }
@@ -65,6 +72,10 @@ class _HomeShellState extends State<HomeShell> {
           _FamilyHubTab(
             store: widget.store,
             onOpenRecipe: _openRecipe,
+            onOpenCookbook: (cookbookId) {
+              widget.store.setActiveCookbook(cookbookId);
+              setState(() => _tabIndex = 0);
+            },
           ),
         ];
 
@@ -374,9 +385,30 @@ class _CookbookTabState extends State<_CookbookTab> {
                                     ),
                               ),
                               const SizedBox(height: 4),
-                              Text(
-                                'Family Cookbook',
-                                style: Theme.of(context).textTheme.displayLarge,
+                              InkWell(
+                                onTap: () => showCookbookSwitcherSheet(context, store),
+                                borderRadius: BorderRadius.circular(10),
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 6, top: 2, bottom: 2),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          store.activeCookbook?.name ?? 'Family Cookbook',
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context).textTheme.displayLarge,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      const Icon(
+                                        Icons.keyboard_arrow_down_rounded,
+                                        color: HearthColors.walnut,
+                                        size: 28,
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ],
                           ),
@@ -400,7 +432,64 @@ class _CookbookTabState extends State<_CookbookTab> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
+
+                    // Cookbook shelf switcher pills
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _CookbookShelfPill(
+                          label: 'All (${store.allRecipes.length})',
+                          selected: store.activeCookbookId == kAllCookbooksId,
+                          color: HearthColors.terracotta,
+                          onTap: () => store.setActiveCookbook(kAllCookbooksId),
+                        ),
+                        for (final book in store.cookbooks)
+                          _CookbookShelfPill(
+                            label: '${book.name} (${store.recipeCountForCookbook(book.id)})',
+                            selected: store.activeCookbookId == book.id,
+                            color: Color(book.accentColorValue),
+                            dotColor: Color(book.accentColorValue),
+                            onTap: () => store.setActiveCookbook(book.id),
+                          ),
+                        Material(
+                          color: HearthColors.parchment,
+                          shape: const StadiumBorder(
+                            side: BorderSide(color: HearthColors.divider),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () async {
+                              final created = await showCookbookEditorDialog(context, store);
+                              if (created != null) {
+                                await store.setActiveCookbook(created.id);
+                              }
+                            },
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.add_rounded,
+                                      size: 15, color: HearthColors.terracottaDark),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'New Cookbook',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: HearthColors.terracottaDark,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
 
                     // Search + filter row
                     Row(
@@ -1446,10 +1535,12 @@ class _FamilyHubTab extends StatelessWidget {
   const _FamilyHubTab({
     required this.store,
     required this.onOpenRecipe,
+    required this.onOpenCookbook,
   });
 
   final CookbookStore store;
   final ValueChanged<Recipe> onOpenRecipe;
+  final ValueChanged<String> onOpenCookbook;
 
   void _showRenameDialog(BuildContext context) {
     final ctrl = TextEditingController(text: store.familyName);
@@ -1572,14 +1663,148 @@ class _FamilyHubTab extends StatelessWidget {
             // Summary counters
             Row(
               children: [
-                _metricCard('${store.allRecipes.length}', 'Recipes'),
+                _metricCard('${store.cookbooks.length}', 'Cookbooks'),
                 const SizedBox(width: 10),
-                _metricCard('${byContributor.length}', 'Cooks'),
+                _metricCard('${store.allRecipes.length}', 'Recipes'),
                 const SizedBox(width: 10),
                 _metricCard('${totalNotes + totalTwists}', 'Notes & Twists'),
               ],
             ),
             const SizedBox(height: 22),
+
+            // My Cookbooks Shelf Manager
+            SectionHeader(
+              title: 'My Cookbooks',
+              subtitle: 'Organize recipes across separate family books & themes',
+              trailing: TextButton.icon(
+                onPressed: () => showCookbookEditorDialog(context, store),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('New'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            for (final book in store.cookbooks)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Material(
+                  color: HearthColors.cardCream,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: const BorderSide(color: HearthColors.divider),
+                  ),
+                  child: InkWell(
+                    onTap: () => onOpenCookbook(book.id),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: Color(book.accentColorValue),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              book.name.isNotEmpty ? book.name[0].toUpperCase() : 'K',
+                              style: HearthTheme.serifDisplay(
+                                fontSize: 21,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  book.name,
+                                  style: Theme.of(context).textTheme.titleMedium,
+                                ),
+                                Text(
+                                  '${store.recipeCountForCookbook(book.id)} recipe${store.recipeCountForCookbook(book.id) == 1 ? '' : 's'}${book.description.isNotEmpty ? ' • ${book.description}' : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            tooltip: 'Cookbook options',
+                            icon: const Icon(Icons.more_vert_rounded,
+                                size: 20, color: HearthColors.taupe),
+                            onSelected: (action) async {
+                              if (action == 'open') {
+                                onOpenCookbook(book.id);
+                              } else if (action == 'edit') {
+                                await showCookbookEditorDialog(context, store, existing: book);
+                              } else if (action == 'export') {
+                                final json = store.exportCookbookJson(cookbookId: book.id);
+                                await Clipboard.setData(ClipboardData(text: json));
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('Exported "${book.name}" JSON to clipboard!'),
+                                    ),
+                                  );
+                                }
+                              } else if (action == 'delete') {
+                                await showDeleteCookbookDialog(context, store, book);
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              const PopupMenuItem(
+                                value: 'open',
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Icon(Icons.menu_book_outlined),
+                                  title: Text('Open Cookbook'),
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'edit',
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Icon(Icons.edit_outlined),
+                                  title: Text('Rename / Change Color'),
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'export',
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Icon(Icons.upload_file_outlined),
+                                  title: Text('Export This Cookbook (JSON)'),
+                                ),
+                              ),
+                              if (store.cookbooks.length > 1) ...[
+                                const PopupMenuDivider(),
+                                const PopupMenuItem(
+                                  value: 'delete',
+                                  child: ListTile(
+                                    dense: true,
+                                    leading: Icon(Icons.delete_outline_rounded,
+                                        color: HearthColors.errorRed),
+                                    title: Text(
+                                      'Delete Cookbook',
+                                      style: TextStyle(color: HearthColors.errorRed),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 16),
 
             // Share & Backup Card
             SectionHeader(
@@ -1760,6 +1985,60 @@ class _FamilyHubTab extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CookbookShelfPill extends StatelessWidget {
+  const _CookbookShelfPill({
+    required this.label,
+    required this.selected,
+    required this.color,
+    required this.onTap,
+    this.dotColor,
+  });
+
+  final String label;
+  final bool selected;
+  final Color color;
+  final Color? dotColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? color : HearthColors.cardCream,
+      shape: StadiumBorder(
+        side: BorderSide(color: selected ? color : HearthColors.divider),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (dotColor != null && !selected) ...[
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? Colors.white : HearthColors.espresso,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

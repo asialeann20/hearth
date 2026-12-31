@@ -1,0 +1,476 @@
+import 'package:material_ui/material_ui.dart';
+import '../models/recipe.dart';
+import '../state/cookbook_store.dart';
+import '../theme/hearth_theme.dart';
+
+/// Dialog for creating a new cookbook or editing an existing one.
+Future<Cookbook?> showCookbookEditorDialog(
+  BuildContext context,
+  CookbookStore store, {
+  Cookbook? existing,
+}) async {
+  final nameCtrl = TextEditingController(text: existing?.name ?? '');
+  final descCtrl = TextEditingController(text: existing?.description ?? '');
+  int selectedColor = existing?.accentColorValue ?? kCookbookAccentColors.first;
+
+  return showDialog<Cookbook>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setModalState) => AlertDialog(
+        title: Text(existing == null ? 'New Cookbook' : 'Edit Cookbook'),
+        content: SingleChildScrollView(
+          child: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Cookbook Name *',
+                    hintText: 'e.g., Holiday Baking, Mom’s Classics',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: descCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Short Note (optional)',
+                    hintText: 'What brings these recipes together?',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text('Spine Color', style: Theme.of(context).textTheme.labelMedium),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: kCookbookAccentColors.map((hex) {
+                    final active = selectedColor == hex;
+                    return InkWell(
+                      onTap: () => setModalState(() => selectedColor = hex),
+                      customBorder: const CircleBorder(),
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: Color(hex),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: active ? HearthColors.espresso : Colors.transparent,
+                            width: 2.5,
+                          ),
+                        ),
+                        child: active
+                            ? const Icon(Icons.check_rounded, color: Colors.white, size: 18)
+                            : null,
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final name = nameCtrl.text.trim();
+              if (name.isEmpty) return;
+              if (existing == null) {
+                final created = await store.createCookbook(
+                  name: name,
+                  description: descCtrl.text,
+                  accentColorValue: selectedColor,
+                );
+                if (dialogContext.mounted) Navigator.pop(dialogContext, created);
+              } else {
+                await store.updateCookbook(
+                  existing.id,
+                  name: name,
+                  description: descCtrl.text,
+                  accentColorValue: selectedColor,
+                );
+                if (dialogContext.mounted) {
+                  Navigator.pop(dialogContext, store.cookbookById(existing.id));
+                }
+              }
+            },
+            child: Text(existing == null ? 'Create' : 'Save'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Safe deletion dialog that lets the user keep recipes by moving them to another cookbook.
+Future<bool> showDeleteCookbookDialog(
+  BuildContext context,
+  CookbookStore store,
+  Cookbook cookbook,
+) async {
+  final others = store.cookbooks.where((c) => c.id != cookbook.id).toList();
+  if (others.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('You need to keep at least one cookbook.')),
+    );
+    return false;
+  }
+
+  final count = store.recipeCountForCookbook(cookbook.id);
+  String? moveToId = others.first.id;
+  bool deleteRecipesToo = false;
+
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setModalState) => AlertDialog(
+        title: Text('Delete "${cookbook.name}"?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (count == 0)
+                const Text('This cookbook is empty and will be removed.')
+              else ...[
+                Text(
+                  'This cookbook has $count recipe${count == 1 ? '' : 's'}. What should happen to them?',
+                ),
+                const SizedBox(height: 14),
+                RadioGroup<bool>(
+                  groupValue: deleteRecipesToo,
+                  onChanged: (v) => setModalState(() => deleteRecipesToo = v ?? false),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const RadioListTile<bool>(
+                        value: false,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('Move recipes to another cookbook'),
+                      ),
+                      if (!deleteRecipesToo) ...[
+                        const SizedBox(height: 4),
+                        DropdownButtonFormField<String>(
+                          initialValue: moveToId,
+                          decoration: const InputDecoration(
+                            labelText: 'Destination Cookbook',
+                            isDense: true,
+                          ),
+                          items: others
+                              .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name)))
+                              .toList(),
+                          onChanged: (v) => setModalState(() => moveToId = v),
+                        ),
+                        const SizedBox(height: 6),
+                      ],
+                      RadioListTile<bool>(
+                        value: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'Delete these $count recipe${count == 1 ? '' : 's'} too',
+                          style: const TextStyle(color: HearthColors.errorRed),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: HearthColors.errorRed),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  if (confirmed == true) {
+    return store.deleteCookbook(
+      cookbook.id,
+      moveRecipesToId: deleteRecipesToo ? null : moveToId,
+    );
+  }
+  return false;
+}
+
+/// Bottom sheet for switching between cookbooks or creating a new one.
+void showCookbookSwitcherSheet(BuildContext context, CookbookStore store) {
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheetContext) => ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final activeId = store.activeCookbookId;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: HearthColors.divider,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Text('My Cookbooks', style: Theme.of(context).textTheme.headlineMedium),
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: () async {
+                        final created = await showCookbookEditorDialog(context, store);
+                        if (created != null) {
+                          await store.setActiveCookbook(created.id);
+                          if (sheetContext.mounted) Navigator.pop(sheetContext);
+                        }
+                      },
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('New'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // All Cookbooks option
+                        Material(
+                          color: activeId == kAllCookbooksId
+                              ? HearthColors.terracottaTint
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(14),
+                          clipBehavior: Clip.antiAlias,
+                          child: ListTile(
+                            leading: const CircleAvatar(
+                              backgroundColor: HearthColors.parchment,
+                              child: Icon(Icons.auto_stories_outlined,
+                                  color: HearthColors.terracotta, size: 20),
+                            ),
+                            title: const Text(
+                              'All Cookbooks',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              '${store.allRecipes.length} recipe${store.allRecipes.length == 1 ? '' : 's'} across ${store.cookbooks.length} cookbook${store.cookbooks.length == 1 ? '' : 's'}',
+                            ),
+                            trailing: activeId == kAllCookbooksId
+                                ? const Icon(Icons.check_rounded, color: HearthColors.terracotta)
+                                : null,
+                            onTap: () {
+                              store.setActiveCookbook(kAllCookbooksId);
+                              Navigator.pop(sheetContext);
+                            },
+                          ),
+                        ),
+                        const Divider(height: 16),
+                        for (final book in store.cookbooks)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Material(
+                              color: activeId == book.id
+                                  ? Color(book.accentColorValue).withValues(alpha: 0.12)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(14),
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTile(
+                                leading: Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: Color(book.accentColorValue),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    book.name.isNotEmpty ? book.name[0].toUpperCase() : 'K',
+                                    style: HearthTheme.serifDisplay(
+                                      fontSize: 18,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                                title: Text(
+                                  book.name,
+                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                subtitle: Text(
+                                  '${store.recipeCountForCookbook(book.id)} recipe${store.recipeCountForCookbook(book.id) == 1 ? '' : 's'}${book.description.isNotEmpty ? ' • ${book.description}' : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (activeId == book.id)
+                                      Icon(
+                                        Icons.check_rounded,
+                                        color: Color(book.accentColorValue),
+                                      ),
+                                    IconButton(
+                                      tooltip: 'Edit Cookbook',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(Icons.edit_outlined,
+                                          size: 18, color: HearthColors.taupe),
+                                      onPressed: () => showCookbookEditorDialog(
+                                        context,
+                                        store,
+                                        existing: book,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                onTap: () {
+                                  store.setActiveCookbook(book.id);
+                                  Navigator.pop(sheetContext);
+                                },
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+/// Picker sheet to move or copy a recipe into another cookbook.
+void showMoveOrCopyRecipeSheet(
+  BuildContext context,
+  CookbookStore store,
+  Recipe recipe, {
+  bool isCopy = false,
+}) {
+  showModalBottomSheet(
+    context: context,
+    builder: (sheetContext) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              isCopy ? 'Copy to Cookbook' : 'Move to Cookbook',
+              style: Theme.of(sheetContext).textTheme.headlineMedium,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              isCopy
+                  ? 'Keep "${recipe.title}" here and save a copy elsewhere.'
+                  : 'Choose which cookbook should hold "${recipe.title}".',
+              style: Theme.of(sheetContext).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            for (final book in store.cookbooks)
+              Material(
+                color: Colors.transparent,
+                child: ListTile(
+                  leading: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: Color(book.accentColorValue),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      book.name.isNotEmpty ? book.name[0].toUpperCase() : 'K',
+                      style: HearthTheme.serifDisplay(fontSize: 16, color: Colors.white),
+                    ),
+                  ),
+                  title: Text(book.name),
+                  trailing: (!isCopy && book.id == recipe.cookbookId)
+                      ? const Icon(Icons.check_rounded, color: HearthColors.terracotta)
+                      : null,
+                  onTap: () async {
+                    if (isCopy) {
+                      await store.duplicateRecipeToCookbook(recipe.id, book.id);
+                    } else {
+                      await store.moveRecipeToCookbook(recipe.id, book.id);
+                    }
+                    if (sheetContext.mounted) Navigator.pop(sheetContext);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            isCopy
+                                ? 'Copied "${recipe.title}" to "${book.name}".'
+                                : 'Moved "${recipe.title}" to "${book.name}".',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ),
+            const Divider(height: 12),
+            ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: HearthColors.terracottaTint,
+                child: Icon(Icons.add_rounded, color: HearthColors.terracotta),
+              ),
+              title: const Text('Create New Cookbook…'),
+              onTap: () async {
+                Navigator.pop(sheetContext);
+                final created = await showCookbookEditorDialog(context, store);
+                if (created != null) {
+                  if (isCopy) {
+                    await store.duplicateRecipeToCookbook(recipe.id, created.id);
+                  } else {
+                    await store.moveRecipeToCookbook(recipe.id, created.id);
+                  }
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          isCopy
+                              ? 'Copied "${recipe.title}" to "${created.name}".'
+                              : 'Moved "${recipe.title}" to "${created.name}".',
+                        ),
+                      ),
+                    );
+                  }
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
