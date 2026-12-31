@@ -243,13 +243,54 @@ jobs:
         if: ${{ inputs.mode == 'testflight' }}
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           IOS_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID || 'com.asialeann20.kin' }}
         run: |
           if [ -f "ios/Podfile" ]; then
             (cd ios && pod install)
           fi
+
+          # Clean up stale ephemeral "Apple Development: Created via API" certs so
+          # fresh GitHub macOS runners don't fail with "Revoke certificate".
+          # Leaves Distribution certs and non-API certs completely untouched.
+          python3 - <<'PY' "$ASC_KEY_ID_CLEAN" "$ASC_ISSUER_ID_CLEAN" "$ASC_KEY_PATH"
+          import base64, json, os, subprocess, sys, time, urllib.request, urllib.error
+          kid, iss, key_path = sys.argv[1], sys.argv[2], sys.argv[3]
+          def b64u(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+          hdr = b64u(json.dumps({"alg":"ES256","kid":kid,"typ":"JWT"}).encode())
+          now = int(time.time())
+          pay = b64u(json.dumps({"iss":iss,"iat":now,"exp":now+600,"aud":"appstoreconnect-v1"}).encode())
+          msg = f"{hdr}.{pay}".encode()
+          der = subprocess.check_output(["openssl","dgst","-sha256","-sign",key_path], input=msg)
+          i = 2 if der[1] < 128 else 3
+          assert der[i] == 2; rlen = der[i+1]; r = der[i+2:i+2+rlen]; i += 2 + rlen
+          assert der[i] == 2; slen = der[i+1]; s = der[i+2:i+2+slen]
+          sig = b64u(r[-32:].rjust(32, b"\x00") + s[-32:].rjust(32, b"\x00"))
+          jwt = f"{hdr}.{pay}.{sig}"
+          headers = {"Authorization": f"Bearer {jwt}"}
+          req = urllib.request.Request(
+              "https://api.appstoreconnect.apple.com/v1/certificates?filter[certificateType]=DEVELOPMENT&limit=20",
+              headers=headers,
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+              for cert in data.get("data", []):
+                  name = cert.get("attributes", {}).get("name", "")
+                  cid = cert.get("id", "")
+                  if cid and "Created via API" in name:
+                      dreq = urllib.request.Request(
+                          f"https://api.appstoreconnect.apple.com/v1/certificates/{cid}",
+                          headers=headers,
+                          method="DELETE",
+                      )
+                      try:
+                          urllib.request.urlopen(dreq, timeout=20).close()
+                          print(f"Revoked stale API dev cert: {cid} ({name})")
+                      except urllib.error.HTTPError as e:
+                          print(f"Could not revoke {cid}: HTTP {e.code}")
+          except Exception as e:
+              print(f"Skipping stale cert cleanup: {e}")
+          PY
 
           cat <<EOF > "$RUNNER_TEMP/ExportOptions.plist"
           <?xml version="1.0" encoding="UTF-8"?>
