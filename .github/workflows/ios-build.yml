@@ -76,7 +76,11 @@ jobs:
         run: |
           mkdir -p "$HOME/.appstoreconnect/private_keys"
           KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
-          echo "$ASC_PRIVATE_KEY_B64" | tr -d '[:space:]' | base64 --decode > "$KEY_PATH"
+          if printf '%s' "$ASC_PRIVATE_KEY_B64" | grep -q "BEGIN PRIVATE KEY"; then
+            printf '%s\n' "$ASC_PRIVATE_KEY_B64" | tr -d '\r' > "$KEY_PATH"
+          else
+            printf '%s' "$ASC_PRIVATE_KEY_B64" | tr -d '[:space:]' | base64 --decode > "$KEY_PATH"
+          fi
           chmod 600 "$KEY_PATH"
           echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
 
