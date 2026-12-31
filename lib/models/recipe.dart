@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 const String kDefaultCookbookId = 'cb-family-table';
@@ -14,12 +15,26 @@ const List<int> kCookbookAccentColors = [
   0xFF5A4336, // Espresso Walnut
 ];
 
+/// Generates an easy-to-read invite code such as `KIN-4F92-8B1C`.
+String generateInviteCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  final rng = Random.secure();
+  String chunk() => List.generate(4, (_) => alphabet[rng.nextInt(alphabet.length)]).join();
+  return 'KIN-${chunk()}-${chunk()}';
+}
+
+String normalizeInviteCode(String raw) =>
+    raw.trim().toUpperCase().replaceAll(RegExp(r'\s+'), '');
+
 class Cookbook {
   const Cookbook({
     required this.id,
     required this.name,
     this.description = '',
     this.accentColorValue = 0xFFB54D32,
+    this.ownerId = '',
+    this.memberIds = const [],
+    this.inviteCode = '',
     required this.createdAt,
   });
 
@@ -27,13 +42,29 @@ class Cookbook {
   final String name;
   final String description;
   final int accentColorValue;
+  final String ownerId;
+  final List<String> memberIds;
+  final String inviteCode;
   final DateTime createdAt;
+
+  bool isOwnedBy(String userId) => ownerId.isNotEmpty && ownerId == userId;
+
+  bool isAccessibleBy(String userId) =>
+      ownerId == userId || memberIds.contains(userId);
+
+  String get inviteLink =>
+      inviteCode.isEmpty
+          ? 'https://asialeann20.github.io/hearth/'
+          : 'https://asialeann20.github.io/hearth/#invite=$inviteCode';
 
   Cookbook copyWith({
     String? id,
     String? name,
     String? description,
     int? accentColorValue,
+    String? ownerId,
+    List<String>? memberIds,
+    String? inviteCode,
     DateTime? createdAt,
   }) {
     return Cookbook(
@@ -41,6 +72,9 @@ class Cookbook {
       name: name ?? this.name,
       description: description ?? this.description,
       accentColorValue: accentColorValue ?? this.accentColorValue,
+      ownerId: ownerId ?? this.ownerId,
+      memberIds: memberIds ?? this.memberIds,
+      inviteCode: inviteCode ?? this.inviteCode,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -50,6 +84,9 @@ class Cookbook {
         'name': name,
         'description': description,
         'accentColorValue': accentColorValue,
+        'ownerId': ownerId,
+        'memberIds': memberIds,
+        'inviteCode': inviteCode,
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -60,6 +97,14 @@ class Cookbook {
         accentColorValue: json['accentColorValue'] is int
             ? json['accentColorValue'] as int
             : 0xFFB54D32,
+        ownerId: json['ownerId']?.toString() ?? '',
+        memberIds: (json['memberIds'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const [],
+        inviteCode: (json['inviteCode']?.toString().isNotEmpty ?? false)
+            ? normalizeInviteCode(json['inviteCode'].toString())
+            : generateInviteCode(),
         createdAt:
             DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.now(),
       );

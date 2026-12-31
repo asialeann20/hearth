@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/recipe.dart';
+import '../models/user_account.dart';
 import '../state/cookbook_store.dart';
 import '../theme/hearth_theme.dart';
 import '../widgets/cookbook_sheets.dart';
@@ -10,9 +11,16 @@ import 'recipe_detail_screen.dart';
 import 'recipe_editor_screen.dart';
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.store});
+  const HomeShell({
+    super.key,
+    required this.store,
+    required this.currentUser,
+    required this.onSignOut,
+  });
 
   final CookbookStore store;
+  final UserAccount currentUser;
+  final Future<void> Function() onSignOut;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -31,6 +39,12 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _addNewRecipe() async {
+    if (widget.store.cookbooks.isEmpty) {
+      final created = await showCookbookEditorDialog(context, widget.store);
+      if (created == null || !mounted) return;
+      await widget.store.setActiveCookbook(created.id);
+    }
+    if (!mounted) return;
     final created = await Navigator.push<Recipe>(
       context,
       MaterialPageRoute(
@@ -71,6 +85,8 @@ class _HomeShellState extends State<HomeShell> {
           _GroceryListTab(store: widget.store),
           _FamilyHubTab(
             store: widget.store,
+            currentUser: widget.currentUser,
+            onSignOut: widget.onSignOut,
             onOpenRecipe: _openRecipe,
             onOpenCookbook: (cookbookId) {
               widget.store.setActiveCookbook(cookbookId);
@@ -80,6 +96,7 @@ class _HomeShellState extends State<HomeShell> {
         ];
 
         final groceryBadgeCount = widget.store.uncheckedGroceryCount;
+        final showAddFab = _tabIndex == 0 && widget.store.cookbooks.isNotEmpty;
 
         if (isWide) {
           return Scaffold(
@@ -157,7 +174,7 @@ class _HomeShellState extends State<HomeShell> {
                 Expanded(child: IndexedStack(index: _tabIndex, children: pages)),
               ],
             ),
-            floatingActionButton: _tabIndex == 0
+            floatingActionButton: showAddFab
                 ? FloatingActionButton.extended(
                     onPressed: _addNewRecipe,
                     icon: const Icon(Icons.add_rounded),
@@ -169,7 +186,7 @@ class _HomeShellState extends State<HomeShell> {
 
         return Scaffold(
           body: IndexedStack(index: _tabIndex, children: pages),
-          floatingActionButton: _tabIndex == 0
+          floatingActionButton: showAddFab
               ? FloatingActionButton.extended(
                   onPressed: _addNewRecipe,
                   icon: const Icon(Icons.add_rounded),
@@ -358,6 +375,75 @@ class _CookbookTabState extends State<_CookbookTab> {
         store.searchQuery.trim().isEmpty &&
         store.activeFilterCount == 0;
 
+    if (store.cookbooks.isEmpty) {
+      return SafeArea(
+        child: ContentFrame(
+          maxWidth: 680,
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 72,
+                    height: 72,
+                    decoration: BoxDecoration(
+                      color: HearthColors.parchment,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: HearthColors.divider),
+                    ),
+                    child: const Icon(
+                      Icons.menu_book_outlined,
+                      size: 34,
+                      color: HearthColors.terracotta,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Welcome to ${store.familyName}',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.displayMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Your shelf is completely blank and private. Start your own cookbook, or enter an invite code to join a shared family book.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                          color: HearthColors.walnut,
+                        ),
+                  ),
+                  const SizedBox(height: 26),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () async {
+                          final created = await showCookbookEditorDialog(context, store);
+                          if (created != null) {
+                            await store.setActiveCookbook(created.id);
+                          }
+                        },
+                        icon: const Icon(Icons.add_rounded, size: 20),
+                        label: const Text('Create Your First Cookbook'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => showJoinByInviteDialog(context, store),
+                        icon: const Icon(Icons.key_rounded, size: 18),
+                        label: const Text('Join with Invite Code'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return SafeArea(
       child: ContentFrame(
         maxWidth: 1080,
@@ -395,7 +481,7 @@ class _CookbookTabState extends State<_CookbookTab> {
                                     children: [
                                       Flexible(
                                         child: Text(
-                                          store.activeCookbook?.name ?? 'Family Cookbook',
+                                          store.activeCookbook?.name ?? 'All Cookbooks',
                                           overflow: TextOverflow.ellipsis,
                                           style: Theme.of(context).textTheme.displayLarge,
                                         ),
@@ -480,6 +566,34 @@ class _CookbookTabState extends State<_CookbookTab> {
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
                                       color: HearthColors.terracottaDark,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Material(
+                          color: HearthColors.sageTint,
+                          shape: StadiumBorder(
+                            side: BorderSide(color: HearthColors.sage.withValues(alpha: 0.3)),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => showJoinByInviteDialog(context, store),
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.key_rounded, size: 14, color: HearthColors.sage),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Join Code',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF2D3C2C),
                                     ),
                                   ),
                                 ],
@@ -608,17 +722,43 @@ class _CookbookTabState extends State<_CookbookTab> {
                           size: 48, color: HearthColors.taupe),
                       const SizedBox(height: 12),
                       Text(
-                        'No recipes match those filters yet.',
+                        store.activeFilterCount > 0 || store.searchQuery.isNotEmpty
+                            ? 'No recipes match those filters yet.'
+                            : 'No recipes in this cookbook yet.',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 8),
-                      TextButton(
-                        onPressed: () {
-                          store.clearFilters();
-                          _searchCtrl.clear();
-                        },
-                        child: const Text('Show All Family Recipes'),
-                      ),
+                      if (store.activeFilterCount > 0 || store.searchQuery.isNotEmpty)
+                        TextButton(
+                          onPressed: () {
+                            store.clearFilters();
+                            _searchCtrl.clear();
+                          },
+                          child: const Text('Reset Filters'),
+                        )
+                      else
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: widget.onAddRecipe,
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('Add First Recipe'),
+                            ),
+                            if (store.activeCookbook != null)
+                              OutlinedButton.icon(
+                                onPressed: () => showInviteCodeSheet(
+                                  context,
+                                  store,
+                                  store.activeCookbook!,
+                                ),
+                                icon: const Icon(Icons.key_rounded, size: 17),
+                                label: const Text('Invite Family'),
+                              ),
+                          ],
+                        ),
                     ],
                   ),
                 ),
@@ -963,7 +1103,14 @@ class _MealPlannerTab extends StatelessWidget {
 
   void _showAddMealSheet(BuildContext context, int dayIndex) {
     final recipes = store.allRecipes;
-    if (recipes.isEmpty) return;
+    if (recipes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Add a recipe or join a shared cookbook first to start planning meals.'),
+        ),
+      );
+      return;
+    }
     String selectedSlot = 'Dinner';
     String selectedRecipeId = recipes.first.id;
     int servings = recipes.first.baseServings;
@@ -1534,11 +1681,15 @@ class _GroceryListTabState extends State<_GroceryListTab> {
 class _FamilyHubTab extends StatelessWidget {
   const _FamilyHubTab({
     required this.store,
+    required this.currentUser,
+    required this.onSignOut,
     required this.onOpenRecipe,
     required this.onOpenCookbook,
   });
 
   final CookbookStore store;
+  final UserAccount currentUser;
+  final Future<void> Function() onSignOut;
   final ValueChanged<Recipe> onOpenRecipe;
   final ValueChanged<String> onOpenCookbook;
 
@@ -1547,12 +1698,12 @@ class _FamilyHubTab extends StatelessWidget {
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Cookbook Name'),
+        title: const Text('Kitchen Name'),
         content: TextField(
           controller: ctrl,
           decoration: const InputDecoration(
             labelText: 'Family or Kitchen Name',
-            hintText: 'e.g., The Bellini-Lin Kitchen',
+            hintText: 'e.g., The Garcia Kitchen',
           ),
         ),
         actions: [
@@ -1652,13 +1803,70 @@ class _FamilyHubTab extends StatelessWidget {
                   child: Text(store.familyName, style: Theme.of(context).textTheme.displayMedium),
                 ),
                 IconButton(
-                  tooltip: 'Rename Cookbook',
+                  tooltip: 'Rename Kitchen',
                   onPressed: () => _showRenameDialog(context),
                   icon: const Icon(Icons.edit_outlined, color: HearthColors.walnut),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+
+            // Signed-in account card
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: HearthColors.cardCream,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: HearthColors.divider),
+              ),
+              child: Row(
+                children: [
+                  ContributorAvatar(name: currentUser.displayName, radius: 22),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                currentUser.displayName,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            TagPill(
+                              label: currentUser.provider.label,
+                              compact: true,
+                              background: HearthColors.parchment,
+                              foreground: HearthColors.walnut,
+                            ),
+                          ],
+                        ),
+                        Text(
+                          currentUser.email,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: onSignOut,
+                    icon: const Icon(Icons.logout_rounded, size: 16),
+                    label: const Text('Sign Out'),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
 
             // Summary counters
             Row(
@@ -1675,141 +1883,213 @@ class _FamilyHubTab extends StatelessWidget {
             // My Cookbooks Shelf Manager
             SectionHeader(
               title: 'My Cookbooks',
-              subtitle: 'Organize recipes across separate family books & themes',
-              trailing: TextButton.icon(
-                onPressed: () => showCookbookEditorDialog(context, store),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('New'),
+              subtitle: 'Private unless you share a cookbook invite code',
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton.icon(
+                    onPressed: () => showJoinByInviteDialog(context, store),
+                    icon: const Icon(Icons.key_rounded, size: 16),
+                    label: const Text('Join'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => showCookbookEditorDialog(context, store),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('New'),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 10),
-            for (final book in store.cookbooks)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Material(
-                  color: HearthColors.cardCream,
-                  clipBehavior: Clip.antiAlias,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                    side: const BorderSide(color: HearthColors.divider),
-                  ),
-                  child: InkWell(
-                    onTap: () => onOpenCookbook(book.id),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: Color(book.accentColorValue),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              book.name.isNotEmpty ? book.name[0].toUpperCase() : 'K',
-                              style: HearthTheme.serifDisplay(
-                                fontSize: 21,
-                                color: Colors.white,
+            if (store.cookbooks.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: HearthColors.parchment.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: HearthColors.divider),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'No cookbooks yet.',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Create your own family cookbook or tap Join to enter a shared invite code.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              )
+            else
+              for (final book in store.cookbooks)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Material(
+                    color: HearthColors.cardCream,
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      side: const BorderSide(color: HearthColors.divider),
+                    ),
+                    child: InkWell(
+                      onTap: () => onOpenCookbook(book.id),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: Color(book.accentColorValue),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                book.name.isNotEmpty ? book.name[0].toUpperCase() : 'K',
+                                style: HearthTheme.serifDisplay(
+                                  fontSize: 21,
+                                  color: Colors.white,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  book.name,
-                                  style: Theme.of(context).textTheme.titleMedium,
-                                ),
-                                Text(
-                                  '${store.recipeCountForCookbook(book.id)} recipe${store.recipeCountForCookbook(book.id) == 1 ? '' : 's'}${book.description.isNotEmpty ? ' • ${book.description}' : ''}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    book.name,
+                                    style: Theme.of(context).textTheme.titleMedium,
+                                  ),
+                                  Text(
+                                    '${store.recipeCountForCookbook(book.id)} recipe${store.recipeCountForCookbook(book.id) == 1 ? '' : 's'} • Code: ${book.inviteCode}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          PopupMenuButton<String>(
-                            tooltip: 'Cookbook options',
-                            icon: const Icon(Icons.more_vert_rounded,
-                                size: 20, color: HearthColors.taupe),
-                            onSelected: (action) async {
-                              if (action == 'open') {
-                                onOpenCookbook(book.id);
-                              } else if (action == 'edit') {
-                                await showCookbookEditorDialog(context, store, existing: book);
-                              } else if (action == 'export') {
-                                final json = store.exportCookbookJson(cookbookId: book.id);
-                                await Clipboard.setData(ClipboardData(text: json));
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text('Exported "${book.name}" JSON to clipboard!'),
-                                    ),
-                                  );
+                            IconButton(
+                              tooltip: 'Invite Family',
+                              icon: const Icon(Icons.key_rounded,
+                                  size: 19, color: HearthColors.terracotta),
+                              onPressed: () => showInviteCodeSheet(context, store, book),
+                            ),
+                            PopupMenuButton<String>(
+                              tooltip: 'Cookbook options',
+                              icon: const Icon(Icons.more_vert_rounded,
+                                  size: 20, color: HearthColors.taupe),
+                              onSelected: (action) async {
+                                if (action == 'open') {
+                                  onOpenCookbook(book.id);
+                                } else if (action == 'invite') {
+                                  showInviteCodeSheet(context, store, book);
+                                } else if (action == 'edit') {
+                                  await showCookbookEditorDialog(context, store, existing: book);
+                                } else if (action == 'export') {
+                                  final json = store.exportCookbookJson(cookbookId: book.id);
+                                  await Clipboard.setData(ClipboardData(text: json));
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text('Exported "${book.name}" JSON to clipboard!'),
+                                      ),
+                                    );
+                                  }
+                                } else if (action == 'leave') {
+                                  await store.leaveCookbook(book.id);
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text('Left "${book.name}".')),
+                                    );
+                                  }
+                                } else if (action == 'delete') {
+                                  await showDeleteCookbookDialog(context, store, book);
                                 }
-                              } else if (action == 'delete') {
-                                await showDeleteCookbookDialog(context, store, book);
-                              }
-                            },
-                            itemBuilder: (_) => [
-                              const PopupMenuItem(
-                                value: 'open',
-                                child: ListTile(
-                                  dense: true,
-                                  leading: Icon(Icons.menu_book_outlined),
-                                  title: Text('Open Cookbook'),
-                                ),
-                              ),
-                              const PopupMenuItem(
-                                value: 'edit',
-                                child: ListTile(
-                                  dense: true,
-                                  leading: Icon(Icons.edit_outlined),
-                                  title: Text('Rename / Change Color'),
-                                ),
-                              ),
-                              const PopupMenuItem(
-                                value: 'export',
-                                child: ListTile(
-                                  dense: true,
-                                  leading: Icon(Icons.upload_file_outlined),
-                                  title: Text('Export This Cookbook (JSON)'),
-                                ),
-                              ),
-                              if (store.cookbooks.length > 1) ...[
-                                const PopupMenuDivider(),
-                                const PopupMenuItem(
-                                  value: 'delete',
-                                  child: ListTile(
-                                    dense: true,
-                                    leading: Icon(Icons.delete_outline_rounded,
-                                        color: HearthColors.errorRed),
-                                    title: Text(
-                                      'Delete Cookbook',
-                                      style: TextStyle(color: HearthColors.errorRed),
+                              },
+                              itemBuilder: (_) {
+                                final isOwner = book.isOwnedBy(currentUser.id);
+                                return [
+                                  const PopupMenuItem(
+                                    value: 'open',
+                                    child: ListTile(
+                                      dense: true,
+                                      leading: Icon(Icons.menu_book_outlined),
+                                      title: Text('Open Cookbook'),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ],
+                                  const PopupMenuItem(
+                                    value: 'invite',
+                                    child: ListTile(
+                                      dense: true,
+                                      leading: Icon(Icons.key_rounded),
+                                      title: Text('Invite Code & Share'),
+                                    ),
+                                  ),
+                                  const PopupMenuItem(
+                                    value: 'edit',
+                                    child: ListTile(
+                                      dense: true,
+                                      leading: Icon(Icons.edit_outlined),
+                                      title: Text('Rename / Change Color'),
+                                    ),
+                                  ),
+                                  const PopupMenuItem(
+                                    value: 'export',
+                                    child: ListTile(
+                                      dense: true,
+                                      leading: Icon(Icons.upload_file_outlined),
+                                      title: Text('Export This Cookbook (JSON)'),
+                                    ),
+                                  ),
+                                  const PopupMenuDivider(),
+                                  if (isOwner)
+                                    const PopupMenuItem(
+                                      value: 'delete',
+                                      child: ListTile(
+                                        dense: true,
+                                        leading: Icon(Icons.delete_outline_rounded,
+                                            color: HearthColors.errorRed),
+                                        title: Text(
+                                          'Delete Cookbook',
+                                          style: TextStyle(color: HearthColors.errorRed),
+                                        ),
+                                      ),
+                                    )
+                                  else
+                                    const PopupMenuItem(
+                                      value: 'leave',
+                                      child: ListTile(
+                                        dense: true,
+                                        leading: Icon(Icons.exit_to_app_rounded,
+                                            color: HearthColors.errorRed),
+                                        title: Text(
+                                          'Leave Shared Cookbook',
+                                          style: TextStyle(color: HearthColors.errorRed),
+                                        ),
+                                      ),
+                                    ),
+                                ];
+                              },
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
             const SizedBox(height: 16),
 
             // Share & Backup Card
             SectionHeader(
               title: 'Share & Back Up',
-              subtitle: 'Stored locally on this device — share freely with links or JSON',
+              subtitle: 'Import or export your cookbooks as portable links or JSON',
             ),
             const SizedBox(height: 12),
             Material(
@@ -1821,6 +2101,17 @@ class _FamilyHubTab extends StatelessWidget {
               ),
               child: Column(
                 children: [
+                  ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: HearthColors.goldTint,
+                      child: Icon(Icons.key_rounded, color: HearthColors.antiqueGold),
+                    ),
+                    title: const Text('Join Shared Cookbook with Code'),
+                    subtitle: const Text('Enter a KIN-XXXX-XXXX invite code from family'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => showJoinByInviteDialog(context, store),
+                  ),
+                  const Divider(height: 1, indent: 68),
                   ListTile(
                     leading: const CircleAvatar(
                       backgroundColor: HearthColors.terracottaTint,
@@ -1837,8 +2128,8 @@ class _FamilyHubTab extends StatelessWidget {
                       backgroundColor: HearthColors.sageTint,
                       child: Icon(Icons.upload_file_rounded, color: HearthColors.sage),
                     ),
-                    title: const Text('Export Entire Cookbook (JSON)'),
-                    subtitle: const Text('Copy all recipes, stories, notes & twists to share or save'),
+                    title: const Text('Export All My Cookbooks (JSON)'),
+                    subtitle: const Text('Copy all recipes, stories, notes & twists to save or share'),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () async {
                       final json = store.exportCookbookJson();
@@ -1851,45 +2142,6 @@ class _FamilyHubTab extends StatelessWidget {
                             ),
                           ),
                         );
-                      }
-                    },
-                  ),
-                  const Divider(height: 1, indent: 68),
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: HearthColors.goldTint,
-                      child: Icon(Icons.restore_rounded, color: HearthColors.antiqueGold),
-                    ),
-                    title: const Text('Restore Sample Heirloom Recipes'),
-                    subtitle: const Text('Reload the 6 illustrated family recipes & sample plan'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () async {
-                      final confirm = await showDialog<bool>(
-                        context: context,
-                        builder: (dc) => AlertDialog(
-                          title: const Text('Restore Sample Cookbook?'),
-                          content: const Text(
-                            'This will reset the cookbook, meal plan, and grocery list back to the original 6 illustrated heirloom recipes.',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(dc, false),
-                              child: const Text('Cancel'),
-                            ),
-                            FilledButton(
-                              onPressed: () => Navigator.pop(dc, true),
-                              child: const Text('Restore'),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (confirm == true) {
-                        await store.restoreSampleCookbook();
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Sample cookbook restored.')),
-                          );
-                        }
                       }
                     },
                   ),

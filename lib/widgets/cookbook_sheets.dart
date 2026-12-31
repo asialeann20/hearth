@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/recipe.dart';
 import '../state/cookbook_store.dart';
@@ -473,4 +474,225 @@ void showMoveOrCopyRecipeSheet(
       ),
     ),
   );
+}
+
+/// Displays a cookbook's unique invite code, shareable invite link, member count,
+/// and regenerate-code action.
+void showInviteCodeSheet(
+  BuildContext context,
+  CookbookStore store,
+  Cookbook cookbook,
+) {
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheetContext) => ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final current = store.cookbookById(cookbook.id) ?? cookbook;
+        final isOwner = current.isOwnedBy(store.currentUserId);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: HearthColors.divider,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Invite Family to "${current.name}"',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Anyone with this code can join this shared cookbook. Everything else stays private.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 18),
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
+                  decoration: BoxDecoration(
+                    color: HearthColors.parchment,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: HearthColors.divider),
+                  ),
+                  child: Column(
+                    children: [
+                      const Text(
+                        'INVITE CODE',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.8,
+                          color: HearthColors.terracotta,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SelectableText(
+                        current.inviteCode,
+                        textAlign: TextAlign.center,
+                        style: HearthTheme.serifDisplay(
+                          fontSize: 28,
+                          letterSpacing: 1.8,
+                          color: HearthColors.espresso,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${current.memberIds.length} member${current.memberIds.length == 1 ? '' : 's'} in this book',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: current.inviteCode));
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Copied invite code ${current.inviteCode}')),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.copy_rounded, size: 18),
+                        label: const Text('Copy Code'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: current.inviteLink));
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Invite link copied to clipboard!')),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.link_rounded, size: 18),
+                        label: const Text('Copy Link'),
+                      ),
+                    ),
+                  ],
+                ),
+                if (isOwner) ...[
+                  const SizedBox(height: 8),
+                  TextButton.icon(
+                    onPressed: () async {
+                      final next = await store.regenerateInviteCode(current.id);
+                      if (next != null && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Generated new invite code: $next')),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Generate New Code (invalidates old code)'),
+                  ),
+                ],
+                const SizedBox(height: 6),
+                Text(
+                  'Tip: Invite codes work across accounts on this device today. Connect Firebase later to sync across different phones.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+/// Dialog for joining someone else's shared cookbook using an invite code or URL.
+Future<bool> showJoinByInviteDialog(
+  BuildContext context,
+  CookbookStore store, {
+  String initialCode = '',
+}) async {
+  final ctrl = TextEditingController(text: initialCode);
+  String? error;
+
+  final joined = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setModalState) => AlertDialog(
+        title: const Text('Join with Invite Code'),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Enter a family member’s invite code (like KIN-4F92-8B1C) or paste their invite link.',
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                autofocus: true,
+                textCapitalization: TextCapitalization.characters,
+                decoration: InputDecoration(
+                  labelText: 'Invite Code or Link',
+                  hintText: 'KIN-XXXX-XXXX',
+                  errorText: error,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final result = await store.joinCookbookByInviteCode(ctrl.text);
+              if (!dialogContext.mounted) return;
+              if (result.status == JoinCookbookStatus.joined ||
+                  result.status == JoinCookbookStatus.alreadyMember) {
+                Navigator.pop(dialogContext, true);
+                if (context.mounted && result.cookbook != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        result.status == JoinCookbookStatus.joined
+                            ? 'Joined "${result.cookbook!.name}"!'
+                            : 'You are already in "${result.cookbook!.name}".',
+                      ),
+                    ),
+                  );
+                }
+              } else if (result.status == JoinCookbookStatus.empty) {
+                setModalState(() => error = 'Please enter an invite code.');
+              } else {
+                setModalState(
+                  () => error = 'No cookbook found with that invite code on this device.',
+                );
+              }
+            },
+            child: const Text('Join Cookbook'),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  return joined == true;
 }

@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hearth/data/seed_recipes.dart';
 import 'package:hearth/main.dart';
 import 'package:hearth/models/recipe.dart';
+import 'package:hearth/services/auth_service.dart';
 import 'package:hearth/state/cookbook_store.dart';
 
 void main() {
@@ -26,124 +27,160 @@ void main() {
       final recipe = buildSeedRecipes().first;
       final link = recipe.toShareLink();
       expect(link, contains('#recipe='));
+      expect(link, contains('https://asialeann20.github.io/hearth/#recipe='));
       final decoded = Recipe.tryDecodeSharedPayload(link);
       expect(decoded, isNotNull);
       expect(decoded!.title, recipe.title);
       expect(decoded.contributor, recipe.contributor);
       expect(decoded.ingredients.length, recipe.ingredients.length);
     });
+
+    test('extractInviteCode handles raw code and full invite URL', () {
+      expect(CookbookStore.extractInviteCode(' kin-4f92-8b1c '), 'KIN-4F92-8B1C');
+      expect(
+        CookbookStore.extractInviteCode('https://asialeann20.github.io/hearth/#invite=KIN-ABCD-2345'),
+        'KIN-ABCD-2345',
+      );
+    });
   });
 
-  group('CookbookStore', () {
-    test('loads seed data, filters by category and diet, and merges groceries', () async {
+  group('LocalAuthService', () {
+    test('signs up, validates credentials, signs out, and signs back in', () async {
+      final auth = LocalAuthService();
+      await auth.load();
+      expect(auth.currentUser, isNull);
+
+      final dupCheck = await auth.signUpWithEmail(
+        displayName: 'Asia',
+        email: 'asia@example.com',
+        password: 'password123',
+      );
+      expect(dupCheck.success, isTrue);
+      expect(auth.currentUser!.displayName, 'Asia');
+
+      final duplicate = await auth.signUpWithEmail(
+        displayName: 'Other',
+        email: 'ASIA@example.com',
+        password: 'password123',
+      );
+      expect(duplicate.success, isFalse);
+
+      await auth.signOut();
+      expect(auth.currentUser, isNull);
+
+      final wrongPw = await auth.signInWithEmail(
+        email: 'asia@example.com',
+        password: 'wrong',
+      );
+      expect(wrongPw.success, isFalse);
+
+      final ok = await auth.signInWithEmail(
+        email: 'asia@example.com',
+        password: 'password123',
+      );
+      expect(ok.success, isTrue);
+      expect(ok.user!.email, 'asia@example.com');
+    });
+  });
+
+  group('CookbookStore blank start, isolation & invite codes', () {
+    test('brand new users start completely blank', () async {
       final store = CookbookStore();
-      await store.load();
-      expect(store.allRecipes.length, 6);
-
-      store.setCategory('Desserts');
-      expect(store.filteredRecipes.length, 1);
-      expect(store.filteredRecipes.first.title, contains('Peach Cobbler'));
-
-      store.clearFilters();
-      store.toggleDietary('Vegan');
-      expect(store.filteredRecipes.length, 1);
-      expect(store.filteredRecipes.first.title, contains('Miso-Glazed'));
-
-      store.clearFilters();
-      final chicken = store.allRecipes.firstWhere((r) => r.id == 'rec-lemon-chicken');
-      final beforeCount = store.groceries.length;
-      await store.addIngredientsToGroceries(chicken, servings: 8);
-      // Should merge Meyer lemons & chicken thighs rather than duplicating them
-      final lemons = store.groceries.where((g) => g.name.toLowerCase() == 'meyer lemons').toList();
-      expect(lemons.length, 1);
-      expect(lemons.first.quantity, greaterThan(2));
-      expect(store.groceries.length, greaterThanOrEqualTo(beforeCount));
+      await store.load(userId: 'user-a', defaultKitchenName: 'Asia');
+      expect(store.cookbooks, isEmpty);
+      expect(store.allRecipes, isEmpty);
+      expect(store.mealPlan, isEmpty);
+      expect(store.groceries, isEmpty);
     });
 
-    test('adds family comments and variations and persists them', () async {
+    test('isolates cookbooks per user until joined via invite code', () async {
+      final storeA = CookbookStore();
+      await storeA.load(userId: 'user-a', defaultKitchenName: 'Asia');
+      final book = await storeA.createCookbook(
+        name: 'Sunday Family Book',
+        description: 'Our classics',
+      );
+      expect(book.inviteCode, startsWith('KIN-'));
+      final sample = buildSeedRecipes().first.copyWith(id: '', cookbookId: book.id);
+      await storeA.saveRecipe(sample);
+      expect(storeA.allRecipes.length, 1);
+
+      // User B signs in and starts completely empty
+      final storeB = CookbookStore();
+      await storeB.load(userId: 'user-b', defaultKitchenName: 'Maya');
+      expect(storeB.cookbooks, isEmpty);
+      expect(storeB.allRecipes, isEmpty);
+
+      // Wrong code fails cleanly
+      final badJoin = await storeB.joinCookbookByInviteCode('KIN-0000-0000');
+      expect(badJoin.status, JoinCookbookStatus.notFound);
+      expect(storeB.cookbooks, isEmpty);
+
+      // Valid invite link joins User B to User A's cookbook
+      final goodJoin = await storeB.joinCookbookByInviteCode(book.inviteLink);
+      expect(goodJoin.status, JoinCookbookStatus.joined);
+      expect(storeB.cookbooks.length, 1);
+      expect(storeB.allRecipes.length, 1);
+      expect(storeB.allRecipes.first.title, sample.title);
+
+      // Regenerating invalidates the old code
+      final oldCode = book.inviteCode;
+      final newCode = await storeA.regenerateInviteCode(book.id);
+      expect(newCode, isNotNull);
+      expect(newCode, isNot(oldCode));
+
+      final storeC = CookbookStore();
+      await storeC.load(userId: 'user-c', defaultKitchenName: 'Leo');
+      expect((await storeC.joinCookbookByInviteCode(oldCode)).status, JoinCookbookStatus.notFound);
+
+      // Leaving removes User B without deleting User A's cookbook
+      final left = await storeB.leaveCookbook(book.id);
+      expect(left, isTrue);
+      expect(storeB.cookbooks, isEmpty);
+
+      await storeA.load(userId: 'user-a');
+      expect(storeA.cookbooks.length, 1);
+      expect(storeA.allRecipes.length, 1);
+    });
+
+    test('supports comments, variations, grocery merging, and JSON export/import', () async {
       final store = CookbookStore();
-      await store.load();
+      await store.load(userId: 'user-a', defaultKitchenName: 'Asia');
+      final book = await store.createCookbook(name: 'Home Cooked');
+      final saved = await store.saveRecipe(
+        buildSeedRecipes().first.copyWith(id: '', cookbookId: book.id),
+      );
+
       await store.addComment(
-        recipeId: 'rec-sunday-gravy',
+        recipeId: saved.id,
         author: 'Leo',
-        text: 'Best Sunday dinner all year!',
+        text: 'Best Sunday dinner!',
         rating: 5,
       );
       await store.addVariation(
-        recipeId: 'rec-sunday-gravy',
+        recipeId: saved.id,
         author: 'Mia',
-        label: 'Spicy Calabrian Kick',
-        note: 'Stir in 1 tsp Calabrian chili paste with the garlic.',
+        label: 'Extra Basil',
+        note: 'Add fresh basil right at the end.',
       );
+      expect(store.findById(saved.id)!.comments.length, 3);
+      expect(store.findById(saved.id)!.variations.length, 2);
 
-      final reloaded = CookbookStore();
-      await reloaded.load();
-      final gravy = reloaded.findById('rec-sunday-gravy')!;
-      expect(gravy.comments.any((c) => c.author == 'Leo'), isTrue);
-      expect(gravy.variations.any((v) => v.label == 'Spicy Calabrian Kick'), isTrue);
-    });
+      final added = await store.addIngredientsToGroceries(saved, servings: 6);
+      expect(added, greaterThan(0));
+      final beforeCount = store.groceries.length;
+      await store.addIngredientsToGroceries(saved, servings: 6);
+      expect(store.groceries.length, beforeCount); // merged instead of duplicated
 
-    test('exports and imports cookbook JSON', () async {
-      final store = CookbookStore();
-      await store.load();
       final json = store.exportCookbookJson();
-      final count = await store.importFromText(json);
-      expect(count, 6);
-      expect(store.allRecipes.length, 12);
-    });
-
-    test('supports creating, switching, moving, copying, and deleting cookbooks', () async {
-      final store = CookbookStore();
-      await store.load();
-      expect(store.cookbooks.length, 2);
-
-      // Filter by Holiday Baking & Sweets
-      await store.setActiveCookbook(kHolidayBakingCookbookId);
-      expect(store.filteredRecipes.length, 2);
-
-      // Create a third cookbook
-      final grilling = await store.createCookbook(
-        name: 'Summer Grilling',
-        description: 'Backyard favorites',
-        accentColorValue: 0xFF566B54,
-      );
-      expect(store.cookbooks.length, 3);
-
-      // Move a recipe into it and copy another
-      await store.moveRecipeToCookbook('rec-lemon-chicken', grilling.id);
-      await store.duplicateRecipeToCookbook('rec-peach-cobbler', grilling.id);
-      await store.setActiveCookbook(grilling.id);
-      expect(store.filteredRecipes.length, 2);
-
-      // Export just Summer Grilling
-      final singleJson = store.exportCookbookJson(cookbookId: grilling.id);
-      expect(singleJson, contains('Summer Grilling'));
-      expect(singleJson, contains('Skillet Lemon Rosemary Chicken'));
-
-      // Delete Summer Grilling while moving its recipes to default cookbook
-      final defaultBefore = store.recipeCountForCookbook(kDefaultCookbookId);
-      final deleted = await store.deleteCookbook(
-        grilling.id,
-        moveRecipesToId: kDefaultCookbookId,
-      );
-      expect(deleted, isTrue);
-      expect(store.cookbooks.length, 2);
-      expect(store.recipeCountForCookbook(kDefaultCookbookId), defaultBefore + 2);
-      expect(store.activeCookbookId, kAllCookbooksId);
-    });
-
-    test('prevents deleting the last remaining cookbook', () async {
-      final store = CookbookStore();
-      await store.load();
-      await store.deleteCookbook(kHolidayBakingCookbookId, moveRecipesToId: kDefaultCookbookId);
-      expect(store.cookbooks.length, 1);
-      final deletedLast = await store.deleteCookbook(kDefaultCookbookId);
-      expect(deletedLast, isFalse);
-      expect(store.cookbooks.length, 1);
+      final imported = await store.importFromText(json);
+      expect(imported, 1);
+      expect(store.allRecipes.length, 2);
     });
   });
 
-  testWidgets('HearthApp renders Cookbook and navigates tabs', (tester) async {
+  testWidgets('Kin shows AuthScreen first and opens to a blank welcome state after sign-up',
+      (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -151,21 +188,21 @@ void main() {
     await tester.pumpWidget(const HearthApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Family Cookbook'), findsOneWidget);
-    expect(find.text("Nonna Rosa's Sunday Gravy"), findsWidgets);
-    expect(find.text('All (6)'), findsOneWidget);
+    expect(find.text('Continue with Apple'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.text('Create Account'), findsOneWidget);
 
-    await tester.tap(find.text('Planner'));
+    await tester.tap(find.text('Create Account').first);
     await tester.pumpAndSettle();
-    expect(find.text('Weekly Meal Plan'), findsOneWidget);
 
-    await tester.tap(find.text('Groceries'));
+    await tester.enterText(find.widgetWithText(TextField, 'Your Name'), 'Asia');
+    await tester.enterText(find.widgetWithText(TextField, 'Email'), 'asia@kin.test');
+    await tester.enterText(find.widgetWithText(TextField, 'Password'), 'secret123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Create Account'));
     await tester.pumpAndSettle();
-    expect(find.text('Grocery List'), findsOneWidget);
 
-    await tester.tap(find.text('Family'));
-    await tester.pumpAndSettle();
-    expect(find.text('My Cookbooks'), findsOneWidget);
-    expect(find.text('Family Cooks'), findsOneWidget);
+    expect(find.text('Create Your First Cookbook'), findsOneWidget);
+    expect(find.text('Join with Invite Code'), findsOneWidget);
+    expect(find.text("Nonna Rosa's Sunday Gravy"), findsNothing);
   });
 }

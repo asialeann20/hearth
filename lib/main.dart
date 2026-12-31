@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'models/recipe.dart';
+import 'models/user_account.dart';
+import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
+import 'services/auth_service.dart';
 import 'state/cookbook_store.dart';
 import 'theme/hearth_theme.dart';
 
@@ -10,28 +13,79 @@ void main() {
 }
 
 class HearthApp extends StatefulWidget {
-  const HearthApp({super.key});
+  const HearthApp({super.key, this.authService});
+
+  final AuthService? authService;
 
   @override
   State<HearthApp> createState() => _HearthAppState();
 }
 
 class _HearthAppState extends State<HearthApp> {
+  late final AuthService _authService;
   final CookbookStore _store = CookbookStore();
   final GlobalKey<ScaffoldMessengerState> _messengerKey = GlobalKey();
+  bool _ownsAuthService = false;
+  String? _pendingInviteCode;
+  String? _pendingRecipeFragment;
 
   @override
   void initState() {
     super.initState();
+    if (widget.authService != null) {
+      _authService = widget.authService!;
+    } else {
+      _authService = LocalAuthService();
+      _ownsAuthService = true;
+    }
     _bootstrap();
   }
 
   Future<void> _bootstrap() async {
-    await _store.load();
-    // Auto-import if launched via a shared recipe URL fragment (#recipe=...).
     final fragment = Uri.base.fragment;
-    if (fragment.contains('recipe=')) {
-      final decoded = Recipe.tryDecodeSharedPayload(fragment);
+    if (fragment.contains('invite=')) {
+      final code = CookbookStore.extractInviteCode(fragment);
+      if (code.isNotEmpty) _pendingInviteCode = code;
+    } else if (fragment.contains('recipe=')) {
+      _pendingRecipeFragment = fragment;
+    }
+
+    await _authService.load();
+    final user = _authService.currentUser;
+    if (user != null) {
+      await _loadUserWorkspace(user);
+    } else {
+      setState(() {});
+    }
+  }
+
+  Future<void> _loadUserWorkspace(UserAccount user) async {
+    await _store.load(
+      userId: user.id,
+      defaultKitchenName: user.firstName,
+    );
+
+    // Apply pending #invite=... link automatically after sign-in/sign-up.
+    final invite = _pendingInviteCode;
+    if (invite != null && invite.isNotEmpty) {
+      _pendingInviteCode = null;
+      final res = await _store.joinCookbookByInviteCode(invite);
+      if (res.cookbook != null) {
+        _messengerKey.currentState?.showSnackBar(
+          SnackBar(content: Text('Joined shared cookbook "${res.cookbook!.name}"!')),
+        );
+      } else {
+        _messengerKey.currentState?.showSnackBar(
+          SnackBar(content: Text('Invite code $invite was not found on this device.')),
+        );
+      }
+    }
+
+    // Apply pending #recipe=... share link automatically after sign-in/sign-up.
+    final recipeFrag = _pendingRecipeFragment;
+    if (recipeFrag != null && recipeFrag.isNotEmpty) {
+      _pendingRecipeFragment = null;
+      final decoded = Recipe.tryDecodeSharedPayload(recipeFrag);
       if (decoded != null) {
         final saved = await _store.saveRecipe(decoded.copyWith(id: ''));
         _messengerKey.currentState?.showSnackBar(
@@ -41,8 +95,14 @@ class _HearthAppState extends State<HearthApp> {
     }
   }
 
+  Future<void> _handleSignOut() async {
+    await _authService.signOut();
+    _store.clearActiveSession();
+  }
+
   @override
   void dispose() {
+    if (_ownsAuthService) _authService.dispose();
     _store.dispose();
     super.dispose();
   }
@@ -55,51 +115,73 @@ class _HearthAppState extends State<HearthApp> {
       theme: HearthTheme.build(),
       scaffoldMessengerKey: _messengerKey,
       home: ListenableBuilder(
-        listenable: _store,
+        listenable: Listenable.merge([_authService, _store]),
         builder: (context, _) {
-          if (!_store.isLoaded) {
-            return Scaffold(
-              backgroundColor: HearthColors.linen,
-              body: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 64,
-                      height: 64,
-                      decoration: const BoxDecoration(
-                        color: HearthColors.terracotta,
-                        shape: BoxShape.circle,
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        'K',
-                        style: HearthTheme.serifDisplay(
-                          fontSize: 32,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Kin',
-                      style: HearthTheme.serifDisplay(fontSize: 28),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Opening the family cookbook…',
-                      style: HearthTheme.storyStyle(
-                        fontSize: 14,
-                        color: HearthColors.taupe,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          if (!_authService.isLoaded) {
+            return _SplashView();
+          }
+
+          final user = _authService.currentUser;
+          if (user == null) {
+            return AuthScreen(
+              authService: _authService,
+              pendingInviteCode: _pendingInviteCode,
+              onAuthenticated: _loadUserWorkspace,
             );
           }
-          return HomeShell(store: _store);
+
+          if (!_store.isLoaded || _store.currentUserId != user.id) {
+            return _SplashView();
+          }
+
+          return HomeShell(
+            store: _store,
+            currentUser: user,
+            onSignOut: _handleSignOut,
+          );
         },
+      ),
+    );
+  }
+}
+
+class _SplashView extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: HearthColors.linen,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: const BoxDecoration(
+                color: HearthColors.terracotta,
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                'K',
+                style: HearthTheme.serifDisplay(
+                  fontSize: 32,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text('Kin', style: HearthTheme.serifDisplay(fontSize: 28)),
+            const SizedBox(height: 6),
+            Text(
+              'Opening your kitchen…',
+              style: HearthTheme.storyStyle(
+                fontSize: 14,
+                color: HearthColors.taupe,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
