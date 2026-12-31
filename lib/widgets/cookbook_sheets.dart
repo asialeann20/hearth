@@ -1,8 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/recipe.dart';
+import '../services/recipe_import_service.dart';
 import '../state/cookbook_store.dart';
 import '../theme/hearth_theme.dart';
+import 'shared_widgets.dart';
 
 /// Dialog for creating a new cookbook or editing an existing one.
 Future<Cookbook?> showCookbookEditorDialog(
@@ -697,9 +699,9 @@ Future<bool> showJoinByInviteDialog(
   return joined == true;
 }
 
-/// Bottom sheet for saving a recipe link from TikTok, Facebook, Instagram,
-/// YouTube, Pinterest, or any website directly into "Have To Try It"
-/// (creating the cookbook automatically if needed).
+/// Bottom sheet for saving a recipe link (TikTok, Facebook, Instagram, YouTube,
+/// or any food blog) with 100% free auto-import of thumbnails, titles, blog
+/// ingredients/steps (Schema.org), and a live caption / voice-dictation parser.
 Future<Recipe?> showSaveRecipeLinkSheet(
   BuildContext context,
   CookbookStore store, {
@@ -707,7 +709,7 @@ Future<Recipe?> showSaveRecipeLinkSheet(
 }) async {
   final urlCtrl = TextEditingController(text: initialUrl);
   final titleCtrl = TextEditingController();
-  final noteCtrl = TextEditingController();
+  final captionCtrl = TextEditingController();
   String? selectedBookId;
   for (final c in store.cookbooks) {
     if (c.name.trim().toLowerCase() == CookbookStore.kHaveToTryCookbookName.toLowerCase()) {
@@ -717,16 +719,58 @@ Future<Recipe?> showSaveRecipeLinkSheet(
   }
   String? error;
   bool saving = false;
+  bool fetching = false;
+  ImportedRecipeData? fetched;
+  ImportedRecipeData? parsedCaption;
+  String? lastFetchedUrl;
+
+  Future<void> runFetch(void Function(void Function()) setModalState, String raw) async {
+    final url = Recipe.extractFirstUrl(raw);
+    if (url.isEmpty || fetching) return;
+    lastFetchedUrl = url;
+    setModalState(() {
+      fetching = true;
+      error = null;
+    });
+    final result = await RecipeImportService.fetchFromUrl(url);
+    if (!context.mounted) return;
+    setModalState(() {
+      fetching = false;
+      fetched = result;
+      if (titleCtrl.text.trim().isEmpty && result.title.isNotEmpty) {
+        titleCtrl.text = result.title;
+      }
+      if (captionCtrl.text.trim().isEmpty && result.hasRecipeDetails && result.story.isNotEmpty) {
+        // Leave caption box clean when structured blog ingredients were already found.
+      }
+    });
+  }
 
   return showModalBottomSheet<Recipe>(
     context: context,
     isScrollControlled: true,
     builder: (sheetContext) => StatefulBuilder(
       builder: (context, setModalState) {
+        final cs = Theme.of(context).colorScheme;
         final detectedUrl = Recipe.extractFirstUrl(urlCtrl.text);
         final platform = detectedUrl.isNotEmpty
             ? Recipe.detectSourcePlatform(detectedUrl)
             : '';
+
+        final captionIngredients = parsedCaption?.ingredients ?? const <Ingredient>[];
+        final captionSteps = parsedCaption?.steps ?? const <RecipeStep>[];
+        final effectiveIngredients = captionIngredients.isNotEmpty
+            ? captionIngredients
+            : (fetched?.ingredients ?? const <Ingredient>[]);
+        final effectiveSteps = captionSteps.isNotEmpty
+            ? captionSteps
+            : (fetched?.steps ?? const <RecipeStep>[]);
+        final hasAnyParsed = effectiveIngredients.isNotEmpty || effectiveSteps.isNotEmpty;
+
+        // Auto-fetch if launched with an initialUrl.
+        if (initialUrl.isNotEmpty && lastFetchedUrl == null && detectedUrl.isNotEmpty) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => runFetch(setModalState, initialUrl));
+        }
 
         return Padding(
           padding: EdgeInsets.fromLTRB(
@@ -745,7 +789,7 @@ Future<Recipe?> showSaveRecipeLinkSheet(
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: HearthColors.divider,
+                      color: cs.outline,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -754,11 +798,8 @@ Future<Recipe?> showSaveRecipeLinkSheet(
                 Row(
                   children: [
                     CircleAvatar(
-                      backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                      child: Icon(
-                        Icons.bookmark_add_outlined,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
+                      backgroundColor: cs.primaryContainer,
+                      child: Icon(Icons.auto_awesome_rounded, color: cs.primary),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -766,11 +807,11 @@ Future<Recipe?> showSaveRecipeLinkSheet(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Save Recipe Link',
+                            'Import Recipe Link',
                             style: Theme.of(context).textTheme.headlineMedium,
                           ),
                           Text(
-                            'TikTok, Facebook, Instagram, YouTube, or any blog',
+                            'Auto-grab photos & recipes from blogs, TikTok, or pasted captions',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
@@ -785,17 +826,19 @@ Future<Recipe?> showSaveRecipeLinkSheet(
                   maxLines: 2,
                   minLines: 1,
                   decoration: InputDecoration(
-                    labelText: 'Paste Link or Share Text *',
-                    hintText: 'https://www.tiktok.com/... or Facebook link',
+                    labelText: 'Recipe Link *',
+                    hintText: 'https://www.tiktok.com/... or food blog link',
                     errorText: error,
                     suffixIcon: TextButton(
                       onPressed: () async {
                         final data = await Clipboard.getData(Clipboard.kTextPlain);
-                        if (data?.text != null && data!.text!.trim().isNotEmpty) {
+                        final pasted = data?.text?.trim() ?? '';
+                        if (pasted.isNotEmpty) {
                           setModalState(() {
-                            urlCtrl.text = data.text!.trim();
+                            urlCtrl.text = pasted;
                             error = null;
                           });
+                          await runFetch(setModalState, pasted);
                         }
                       },
                       child: const Text('Paste'),
@@ -803,35 +846,111 @@ Future<Recipe?> showSaveRecipeLinkSheet(
                   ),
                   onChanged: (_) => setModalState(() => error = null),
                 ),
-                if (platform.isNotEmpty) ...[
-                  const SizedBox(height: 8),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (platform.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: cs.secondaryContainer,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.link_rounded, size: 14, color: cs.onSecondaryContainer),
+                            const SizedBox(width: 5),
+                            Text(
+                              platform,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: cs.onSecondaryContainer,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (detectedUrl.isNotEmpty)
+                      ActionChip(
+                        avatar: fetching
+                            ? SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: cs.primary,
+                                ),
+                              )
+                            : Icon(Icons.download_rounded, size: 16, color: cs.primary),
+                        label: Text(
+                          fetching
+                              ? 'Reading link…'
+                              : (fetched?.fetchedMetadata ?? false)
+                                  ? 'Re-fetch Details'
+                                  : 'Grab Details',
+                        ),
+                        onPressed: fetching ? null : () => runFetch(setModalState, urlCtrl.text),
+                      ),
+                  ],
+                ),
+
+                // Preview card for fetched photo / status message
+                if (fetched != null) ...[
+                  const SizedBox(height: 12),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.secondaryContainer,
-                      borderRadius: BorderRadius.circular(20),
+                      color: cs.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: hasAnyParsed ? cs.secondary : cs.outline,
+                      ),
                     ),
                     child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          Icons.link_rounded,
-                          size: 14,
-                          color: Theme.of(context).colorScheme.secondary,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Detected: $platform',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Theme.of(context).colorScheme.onSecondaryContainer,
+                        if (fetched!.imageAsset.isNotEmpty) ...[
+                          SizedBox(
+                            width: 60,
+                            height: 60,
+                            child: RecipePhoto(
+                              imageAsset: fetched!.imageAsset,
+                              title: fetched!.title,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                        ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (fetched!.contributor.isNotEmpty)
+                                Text(
+                                  fetched!.contributor,
+                                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                        color: cs.primary,
+                                      ),
+                                ),
+                              Text(
+                                fetched!.message,
+                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: cs.onSurface,
+                                    ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
                 ],
+
                 const SizedBox(height: 12),
                 TextField(
                   controller: titleCtrl,
@@ -842,19 +961,71 @@ Future<Recipe?> showSaveRecipeLinkSheet(
                 ),
                 const SizedBox(height: 12),
                 TextField(
-                  controller: noteCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Quick Note (optional)',
-                    hintText: 'e.g., Swap heavy cream for half & half',
+                  controller: captionCtrl,
+                  maxLines: 5,
+                  minLines: 2,
+                  decoration: InputDecoration(
+                    labelText: 'Caption, Ingredients, or Mic Dictate 🎤 (optional)',
+                    hintText: 'Paste the TikTok/IG caption or recipe text — Kin splits it into Ingredients & Steps automatically!',
+                    alignLabelWithHint: true,
+                    suffixIcon: TextButton(
+                      onPressed: () async {
+                        final data = await Clipboard.getData(Clipboard.kTextPlain);
+                        final pasted = data?.text?.trim() ?? '';
+                        if (pasted.isNotEmpty) {
+                          final parsed = RecipeImportService.parseRecipeText(pasted);
+                          setModalState(() {
+                            captionCtrl.text = pasted;
+                            parsedCaption = parsed;
+                            if (titleCtrl.text.trim().isEmpty && parsed.title.isNotEmpty) {
+                              titleCtrl.text = parsed.title;
+                            }
+                          });
+                        }
+                      },
+                      child: const Text('Paste'),
+                    ),
                   ),
+                  onChanged: (txt) {
+                    final parsed = txt.trim().isEmpty
+                        ? null
+                        : RecipeImportService.parseRecipeText(txt);
+                    setModalState(() => parsedCaption = parsed);
+                  },
                 ),
+                if (hasAnyParsed) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: cs.secondaryContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.check_circle_rounded, size: 15, color: cs.secondary),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Ready: ${effectiveIngredients.length} ingredient${effectiveIngredients.length == 1 ? '' : 's'} • ${effectiveSteps.length} step${effectiveSteps.length == 1 ? '' : 's'}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: cs.onSecondaryContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String?>(
                   initialValue: selectedBookId,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Save to Cookbook',
-                    prefixIcon: Icon(Icons.menu_book_outlined, color: HearthColors.taupe),
+                    prefixIcon: Icon(Icons.menu_book_outlined, color: cs.onSurfaceVariant),
                   ),
                   items: [
                     if (!store.cookbooks.any((c) =>
@@ -880,19 +1051,82 @@ Future<Recipe?> showSaveRecipeLinkSheet(
                     onPressed: saving
                         ? null
                         : () async {
-                            if (Recipe.extractFirstUrl(urlCtrl.text).isEmpty) {
+                            final rawUrl = Recipe.extractFirstUrl(urlCtrl.text);
+                            if (rawUrl.isEmpty && captionCtrl.text.trim().isEmpty) {
                               setModalState(
-                                () => error = 'Please paste a valid link starting with http:// or https://',
+                                () => error = 'Paste a recipe link or caption text first.',
                               );
                               return;
                             }
                             setModalState(() => saving = true);
-                            final saved = await store.saveRecipeLink(
-                              rawInput: urlCtrl.text,
-                              title: titleCtrl.text,
-                              note: noteCtrl.text,
-                              cookbookId: selectedBookId,
-                            );
+
+                            // If user pasted a URL without tapping Grab Details yet, try once quickly.
+                            if (rawUrl.isNotEmpty && fetched == null && !hasAnyParsed) {
+                              try {
+                                fetched = await RecipeImportService.fetchFromUrl(rawUrl);
+                              } catch (_) {}
+                            }
+
+                            final chosenTitle = titleCtrl.text.trim().isNotEmpty
+                                ? titleCtrl.text.trim()
+                                : (parsedCaption?.title.isNotEmpty ?? false)
+                                    ? parsedCaption!.title
+                                    : (fetched?.title ?? '');
+
+                            final finalIngredients = captionIngredients.isNotEmpty
+                                ? captionIngredients
+                                : (fetched?.ingredients ?? const <Ingredient>[]);
+                            final finalSteps = captionSteps.isNotEmpty
+                                ? captionSteps
+                                : (fetched?.steps ?? const <RecipeStep>[]);
+
+                            final targetBook = (selectedBookId != null
+                                    ? store.cookbookById(selectedBookId!)
+                                    : null) ??
+                                await store.ensureHaveToTryCookbook();
+
+                            final Recipe? saved;
+                            if (rawUrl.isNotEmpty) {
+                              saved = await store.saveRecipeLink(
+                                rawInput: urlCtrl.text,
+                                title: chosenTitle,
+                                note: captionCtrl.text.trim().isNotEmpty && !hasAnyParsed
+                                    ? captionCtrl.text.trim()
+                                    : fetched?.story,
+                                cookbookId: targetBook.id,
+                                contributor: fetched?.contributor,
+                                imageAsset: fetched?.imageAsset,
+                                prepMinutes: (parsedCaption?.prepMinutes ?? 0) > 0
+                                    ? parsedCaption!.prepMinutes
+                                    : fetched?.prepMinutes,
+                                cookMinutes: (parsedCaption?.cookMinutes ?? 0) > 0
+                                    ? parsedCaption!.cookMinutes
+                                    : fetched?.cookMinutes,
+                                baseServings: parsedCaption?.baseServings ?? fetched?.baseServings,
+                                ingredients: finalIngredients,
+                                steps: finalSteps,
+                              );
+                            } else {
+                              saved = await store.saveRecipe(
+                                Recipe(
+                                  id: '',
+                                  cookbookId: targetBook.id,
+                                  title: chosenTitle.isNotEmpty ? chosenTitle : 'New Recipe',
+                                  subtitle: 'Imported from text',
+                                  contributor: 'Me',
+                                  category: 'Mains',
+                                  prepMinutes: parsedCaption?.prepMinutes ?? 0,
+                                  cookMinutes: parsedCaption?.cookMinutes ?? 0,
+                                  baseServings: parsedCaption?.baseServings ?? 4,
+                                  story: hasAnyParsed ? '' : captionCtrl.text.trim(),
+                                  occasionTags: const ['To Try'],
+                                  ingredients: finalIngredients,
+                                  steps: finalSteps,
+                                  createdAt: DateTime.now(),
+                                ),
+                              );
+                              await store.setActiveCookbook(targetBook.id);
+                            }
                             if (sheetContext.mounted) {
                               Navigator.pop(sheetContext, saved);
                             }
@@ -904,7 +1138,13 @@ Future<Recipe?> showSaveRecipeLinkSheet(
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                           )
                         : const Icon(Icons.bookmark_added_rounded, size: 19),
-                    label: Text(saving ? 'Saving…' : 'Save to Cookbook'),
+                    label: Text(
+                      saving
+                          ? 'Saving…'
+                          : hasAnyParsed
+                              ? 'Save Recipe (${effectiveIngredients.length} ing.)'
+                              : 'Save to Cookbook',
+                    ),
                   ),
                 ),
               ],

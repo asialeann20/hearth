@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/recipe.dart';
+import '../services/recipe_import_service.dart';
 import '../theme/hearth_theme.dart';
 
 enum JoinCookbookStatus { joined, alreadyMember, notFound, empty }
@@ -1006,15 +1007,33 @@ class CookbookStore extends ChangeNotifier {
 
   /// Saves a food recipe link (TikTok, Facebook, Instagram, YouTube, or blog)
   /// directly into the chosen cookbook (defaulting to "Have To Try It").
+  ///
+  /// When [ingredients], [steps], and [imageAsset] are omitted and [autoFetch]
+  /// is `true`, Kin attempts a free oEmbed / Schema.org fetch automatically.
   Future<Recipe?> saveRecipeLink({
     required String rawInput,
     String? title,
     String? note,
     String? cookbookId,
     String? category,
+    String? contributor,
+    String? imageAsset,
+    int? prepMinutes,
+    int? cookMinutes,
+    int? baseServings,
+    List<Ingredient>? ingredients,
+    List<RecipeStep>? steps,
+    bool autoFetch = false,
   }) async {
     final url = Recipe.extractFirstUrl(rawInput);
     if (url.isEmpty) return null;
+
+    ImportedRecipeData? fetched;
+    if (autoFetch && (ingredients == null || ingredients.isEmpty) && (imageAsset?.isEmpty ?? true)) {
+      try {
+        fetched = await RecipeImportService.fetchFromUrl(url);
+      } catch (_) {}
+    }
 
     Cookbook targetBook;
     final requested = cookbookId != null ? cookbookById(cookbookId) : null;
@@ -1028,27 +1047,46 @@ class CookbookStore extends ChangeNotifier {
     final leftoverText = rawInput.replaceAll(url, '').replaceAll(RegExp(r'\s+'), ' ').trim();
     final chosenTitle = (title?.trim().isNotEmpty ?? false)
         ? title!.trim()
-        : (leftoverText.isNotEmpty && leftoverText.length <= 72
-            ? leftoverText
-            : '$platform Recipe to Try');
+        : (fetched?.title.trim().isNotEmpty ?? false)
+            ? fetched!.title.trim()
+            : (leftoverText.isNotEmpty && leftoverText.length <= 72
+                ? leftoverText
+                : '$platform Recipe to Try');
+
+    final finalIngredients =
+        (ingredients != null && ingredients.isNotEmpty) ? ingredients : (fetched?.ingredients ?? const []);
+    final finalSteps =
+        (steps != null && steps.isNotEmpty) ? steps : (fetched?.steps ?? const []);
+    final finalContributor = (contributor?.trim().isNotEmpty ?? false)
+        ? contributor!.trim()
+        : (fetched?.contributor.trim().isNotEmpty ?? false)
+            ? fetched!.contributor.trim()
+            : platform;
+    final finalImage = (imageAsset?.trim().isNotEmpty ?? false)
+        ? imageAsset!.trim()
+        : (fetched?.imageAsset.trim() ?? '');
+    final finalStory = (note?.trim().isNotEmpty ?? false)
+        ? note!.trim()
+        : (fetched?.story.trim().isNotEmpty ?? false)
+            ? fetched!.story.trim()
+            : (leftoverText.isNotEmpty && leftoverText != chosenTitle ? leftoverText : '');
 
     final recipe = Recipe(
       id: '',
       cookbookId: targetBook.id,
       title: chosenTitle,
       subtitle: 'Saved from $platform',
-      contributor: platform,
+      contributor: finalContributor,
       category: category ?? 'Mains',
-      prepMinutes: 0,
-      cookMinutes: 0,
-      baseServings: 4,
-      story: (note?.trim().isNotEmpty ?? false)
-          ? note!.trim()
-          : (leftoverText.isNotEmpty && leftoverText != chosenTitle ? leftoverText : ''),
+      prepMinutes: prepMinutes ?? fetched?.prepMinutes ?? 0,
+      cookMinutes: cookMinutes ?? fetched?.cookMinutes ?? 0,
+      baseServings: baseServings ?? fetched?.baseServings ?? 4,
+      story: finalStory,
+      imageAsset: finalImage,
       sourceUrl: url,
       occasionTags: const ['To Try'],
-      ingredients: const [],
-      steps: const [],
+      ingredients: finalIngredients,
+      steps: finalSteps,
       createdAt: DateTime.now(),
     );
 

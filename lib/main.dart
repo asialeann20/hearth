@@ -177,7 +177,7 @@ class _HearthAppState extends State<HearthApp> {
     final pendingLink = _pendingSaveLinkUrl;
     if (pendingLink != null && pendingLink.isNotEmpty) {
       _pendingSaveLinkUrl = null;
-      final saved = await _store.saveRecipeLink(rawInput: pendingLink);
+      final saved = await _store.saveRecipeLink(rawInput: pendingLink, autoFetch: true);
       if (saved != null) {
         _messengerKey.currentState?.showSnackBar(
           SnackBar(content: Text('Saved "${saved.title}" to Have To Try It!')),

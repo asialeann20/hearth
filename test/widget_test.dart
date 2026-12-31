@@ -5,6 +5,7 @@ import 'package:hearth/data/seed_recipes.dart';
 import 'package:hearth/main.dart';
 import 'package:hearth/models/recipe.dart';
 import 'package:hearth/services/auth_service.dart';
+import 'package:hearth/services/recipe_import_service.dart';
 import 'package:hearth/state/cookbook_store.dart';
 
 void main() {
@@ -370,5 +371,95 @@ void main() {
     expect(find.text('Font Style'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Cards & Layout'), 200);
     expect(find.text('Cards & Layout'), findsOneWidget);
+  });
+
+  group('RecipeImportService (free importer)', () {
+    test('parseIngredientLine handles unicode fractions, mixed fractions, notes, and aisles', () {
+      final garlic = RecipeImportService.parseIngredientLine('3 cloves garlic, minced');
+      expect(garlic.quantity, 3);
+      expect(garlic.unit, 'cloves');
+      expect(garlic.name, 'garlic');
+      expect(garlic.notes, 'minced');
+      expect(garlic.aisle, 'Produce');
+
+      final flour = RecipeImportService.parseIngredientLine('1 1/2 cups butter, softened');
+      expect(flour.quantity, closeTo(1.5, 0.01));
+      expect(flour.unit, 'cups');
+      expect(flour.aisle, 'Dairy & Eggs');
+
+      final half = RecipeImportService.parseIngredientLine('½ tsp paprika (optional)');
+      expect(half.quantity, closeTo(0.5, 0.01));
+      expect(half.unit, 'tsp');
+      expect(half.optional, isTrue);
+      expect(half.aisle, 'Spices & Oils');
+    });
+
+    test('parseRecipeText extracts title, times, servings, ingredients, and timed steps from TikTok caption', () {
+      const caption = '''
+Creamy Garlic Butter Noodles #tiktokfood #dinner
+Serves 4 • Prep 10 min • Cook 15 min
+
+Ingredients:
+- 8 oz spaghetti
+- 4 tbsp butter
+- 4 cloves garlic, minced
+- 1/2 cup parmesan cheese
+
+Instructions:
+1. Boil pasta in salted water for 9 minutes until al dente.
+2. Melt butter and sauté garlic until fragrant.
+3. Toss pasta with parmesan and serve warm.
+''';
+      final parsed = RecipeImportService.parseRecipeText(caption);
+      expect(parsed.title, 'Creamy Garlic Butter Noodles');
+      expect(parsed.baseServings, 4);
+      expect(parsed.prepMinutes, 10);
+      expect(parsed.cookMinutes, 15);
+      expect(parsed.ingredients.length, 4);
+      expect(parsed.steps.length, 3);
+      expect(parsed.steps.first.timerMinutes, 9);
+    });
+
+    test('parseRecipeFromHtml extracts Schema.org JSON-LD Recipe accurately', () {
+      const html = '''
+<html><head>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Recipe",
+      "name": "One-Pan Lemon Chicken",
+      "author": {"@type": "Person", "name": "Chef Maya"},
+      "image": ["https://example.com/chicken.jpg"],
+      "prepTime": "PT15M",
+      "cookTime": "PT1H5M",
+      "recipeYield": "6 servings",
+      "recipeIngredient": ["2 lb chicken thighs", "1 lemon, sliced"],
+      "recipeInstructions": [
+        {"@type": "HowToStep", "text": "Season chicken and bake for 40 minutes."}
+      ]
+    }
+  ]
+}
+</script>
+</head></html>
+''';
+      final data = RecipeImportService.parseRecipeFromHtml(
+        html,
+        sourceUrl: 'https://example.com/lemon-chicken',
+        platform: 'Web',
+      );
+      expect(data, isNotNull);
+      expect(data!.title, 'One-Pan Lemon Chicken');
+      expect(data.contributor, 'Chef Maya');
+      expect(data.imageAsset, 'https://example.com/chicken.jpg');
+      expect(data.prepMinutes, 15);
+      expect(data.cookMinutes, 65);
+      expect(data.baseServings, 6);
+      expect(data.ingredients.length, 2);
+      expect(data.steps.length, 1);
+      expect(data.steps.first.timerMinutes, 40);
+    });
   });
 }
