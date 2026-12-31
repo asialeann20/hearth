@@ -1,0 +1,35 @@
+{
+    "name": "Kin",
+    "short_name": "Kin",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#FAF5EE",
+    "theme_color": "#B54D32",
+    "description": "Home-cooked family recipes, stories, and heirloom cards.",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}
